@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.16.0] - 2026-12-21
+
+EGLC 0.16.0：仓库重组为 SDK + skill 双产物布局，版本统一到 0.16.0；SDK 运行时代码行为不变。
+
+### Changed
+
+- 仓库根改为双产物结构：`SDK/` 存放 Rust SDK 全部源码、文档、示例、schema、脚本与元数据；`skill/` 预留给 EGLC 技能产物；根 `README.md` 改为仓库首页并指向 `skill/README.md` 与 `SDK/README.md`。
+- 根 `Cargo.toml` 改为 Cargo workspace（成员 `SDK`），host 可使用仓库根进行 git 依赖，示例继续以 `path = "../.."` 依赖 SDK crate。
+- 版本号 0.15.2 → 0.16.0：同步 `Cargo.toml`、`Cargo.lock`、`meta/VERSION`、`README.md`、`docs/API.md`、示例清单与锁文件；SDK 与 skill 共用同一版本号。
+- SDK 文档中安装路径与示例说明适配 `SDK/` 子目录布局。
+
 ## [0.15.2] - 2026-12-20
 
 EGLC 0.15.2：Review 修复——`filter_fields` 支持 JSON UTF-16 代理对转义键，并清理旧交付文档引用。

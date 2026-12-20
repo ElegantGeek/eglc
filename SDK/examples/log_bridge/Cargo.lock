@@ -4,14 +4,14 @@ version = 4
 
 [[package]]
 name = "eglc"
-version = "0.15.2"
+version = "0.16.0"
 dependencies = [
  "log",
 ]
 
 [[package]]
 name = "eglc-log-bridge"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "eglc",
  "log",

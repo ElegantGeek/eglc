@@ -1,6 +1,6 @@
 # EGLC 示例
 
-每个示例都是独立的小 crate，通过 `path = "../.."` 依赖本仓库，不在根包 workspace 里。
+每个示例都是独立的小 crate，通过 `path = "../.."` 依赖 SDK crate，不在仓库根 workspace 成员中。
 
 | 示例 | 内容 | 运行 |
 |---|---|---|

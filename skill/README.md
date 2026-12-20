@@ -1,0 +1,46 @@
+# EGLC Skill · `eglc`
+
+> 面向 AI 工作模式的 EGLC 技能：把 Rust 日志 SDK **EGLC**（Elegant Geek Log Core）接进宿主项目，或在 SDK 迭代时同步技能自身。
+
+本目录是 EGLC 仓库两个产物之一（另一个是 [`../SDK/`](../SDK/README.md)）。两者共用同一版本线，当前统一版本：**0.16.0**，适配 **EGLC SDK 0.16.0**。
+
+## 是什么
+
+- 单一技能文件：[`eglc/SKILL.md`](eglc/SKILL.md)，按 EGS 规范编写（单文件、frontmatter 规范字段、流程每步带出口）。
+- 覆盖两条线：
+  - **接入线 1–9 步**：判边界 → 取必问项 → 加依赖 → 建 `Core` → 写 `event` / `diag` / `Op` / session → 查询导出与 support bundle → 外部只读 / MCP → 验收 → 交付。
+  - **维护线 M1–M4**：取料 → 改 SDK → 同步 skill 与开发文档 → 跑 `SDK/scripts/ci.sh` 门禁并按 egr 发版。
+- 内含隐私与边界红线：不落敏感字段、不把 `EGLC` 当 `app_id`、外部只读不调 `Core::open`、不内置 MCP。
+
+## 安装与使用
+
+**方式一：安装为 Agent 的 user skill**
+
+把 `eglc/` 目录（内含 `SKILL.md`）放到所用客户端的用户技能目录，例如：
+
+```bash
+cp -r skill/eglc ~/.doubao/agent_mode/workspace/.user_skills/eglc
+# 或按当前客户端实际的 skill_root 放置
+```
+
+**方式二：让 AI 直接读取**
+
+在对话中让 AI 先读取本仓库的 `skill/eglc/SKILL.md`，再按其中流程执行。
+
+安装后无需手动运行脚本；当任务命中触发词时由 AI 自动加载并按流程操作。
+
+## 触发词
+
+EGLC、接入 EGLC、用 EGLC 写日志、EGLC SDK、eglc 依赖、EGLC 查询导出、EGLC 日志、给项目接日志、升级 EGLC、同步 EGLC skill。
+
+**不适用**：非 EGLC 日志库选型、通用日志概念问答、单纯给 EGLC 仓库发版打包（走 egr）。
+
+## 版本与发布
+
+- 当前版本：**0.16.0**（与 SDK 统一版本号，不再单独使用 1.x）
+- 发布：与 SDK 同一版本进入同一个 GitHub Release：<https://github.com/ElegantGeek/eglc/releases>
+- 源码：<https://github.com/ElegantGeek/eglc>（skill 位于 `skill/`）
+
+## 许可
+
+MIT License，见仓库根 [LICENSE](../LICENSE)。

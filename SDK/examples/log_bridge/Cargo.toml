@@ -1,6 +1,6 @@
 [package]
 name = "eglc-log-bridge"
-version = "0.15.0"
+version = "0.16.0"
 edition = "2021"
 publish = false
 
@@ -11,3 +11,5 @@ path = "src/main.rs"
 [dependencies]
 eglc = { path = "../..", features = ["log-bridge"] }
 log = "0.4"
+
+[workspace]

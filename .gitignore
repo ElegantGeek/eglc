@@ -1,7 +1,6 @@
 # 构建与产物
 target/
 dist/
-examples/*/target/
 *.zip
 
 # 本地运行日志

@@ -21,7 +21,7 @@
 
 ## 职责
 
-- 载体：`rust-crate`；根 `Cargo.toml` + `src/lib.rs`，只提供 Rust 库接口。
+- 载体：`rust-crate`；本目录（`SDK/`）的 `Cargo.toml` + `src/lib.rs`，只提供 Rust 库接口；仓库根是双产物布局（`SDK/` + `skill/`）。
 - 提供：审计事件与诊断日志的写入、分段存储、查询、统计与 JSONL 导出。
 - 交给宿主：`Config.dir`、`app_id`、进程标签、保留策略与导出目录由宿主决定；App 生命周期、界面、分享方式由宿主管理。
 - 不提供：MCP 服务端/二进制、Web Demo、平台适配层；宿主需要 MCP 时自己把 Rust 接口包成 MCP 工具（见 `docs/MCP.md`）。
@@ -51,7 +51,7 @@
 - `export_default` / `export_named` 返回实际路径，宿主 UI 显示该路径；同一秒冲突自动追加 `-2`。`export_bundle` 的目录不是 zip，宿主自行压缩。
 - 帧格式为 v2，session 存在 payload 第四段；读取器兼容 v1。不要绕过 `Writer` 直接写 `.lgc`。
 - 字段白名单用 `eglc::privacy::filter_fields`；错误诊断用 `Core::diag_error`，不要写错误消息。
-- `Cargo.toml` 是版本源；改版本时同步 `meta/VERSION` 与 `meta/CHANGELOG.md`。
+- `Cargo.toml` 是版本源；改版本时同步 `meta/VERSION`、`meta/CHANGELOG.md` 与仓库根 README；SDK 与 skill 共用同一版本号。
 - 不内置 MCP：对接 MCP 由宿主自行完成，核心只提供 `query` / `stats` / `export` / `Record::to_json_line` / `Page::to_jsonl` 等接口（映射见 `docs/MCP.md`）。
 - 品牌名 `EGLC` 与图标用于仓库展示；导出文件名使用宿主项目名。
 - 发布集三件：`EG-eglc-Source-v<版本>.tar.gz`、`EG-eglc-CHANGELOG-v<版本>.md`、`EG-eglc-SHA256SUMS-v<版本>.txt`（无独立二进制产物）。
@@ -62,6 +62,6 @@
 - 组件根 `cargo fmt --all -- --check`、`cargo clippy --all-targets --all-features -- -D warnings`、`cargo test`、`cargo test --all-features`、`cargo doc --no-deps --all-features` 全部通过。
 - `cargo run --manifest-path examples/minimal/Cargo.toml` 能输出导出路径。
 - 外部宿主以 path dependency 跑 `cargo test`，覆盖 session、异步 flush、support bundle 与 panic 收尾。
-- 按 `RELEASE.md`（默认 EGR 流程）打源码包并生成 `SHA256SUMS`，逐件校验通过。
+- 按仓库根发布规则（双产物 EGR 流程）打源码包并生成 `SHA256SUMS`，逐件校验通过。
 - 干净宿主项目只复制本组件目录，加 path dependency 后能编译并导出。
 - 按 `docs/ADOPT.md` 的必问项，AI 能问全宿主名、日志目录与版本。

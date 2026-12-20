@@ -1,12 +1,14 @@
 [package]
-name = "eglc-minimal"
-version = "0.15.0"
+name = "eglc-readonly-reader"
+version = "0.16.0"
 edition = "2021"
 publish = false
 
 [[bin]]
-name = "eglc-minimal"
+name = "eglc-readonly-reader"
 path = "src/main.rs"
 
 [dependencies]
 eglc = { path = "../.." }
+
+[workspace]

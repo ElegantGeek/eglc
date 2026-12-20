@@ -1,6 +1,6 @@
 # EGLC API
 
-> 本文件是 `eglc` 0.15.2 的公开 API 参考。所有可能失败的调用返回 `std::io::Result`。
+> 本文件是 `eglc` 0.16.0 的公开 API 参考。所有可能失败的调用返回 `std::io::Result`。
 
 ## 快速导览
 
@@ -12,7 +12,7 @@ let core = Core::open(Config {
     app_id: "my_app".into(),
     ..Config::default()
 })?;
-core.event("app.start", Phase::Start, "cold start", r#"{"version":"0.15.2"}"#)?;
+core.event("app.start", Phase::Start, "cold start", r#"{"version":"0.16.0"}"#)?;
 let (path, count) = core.export_default(&Query::default(), "MyApp")?;
 println!("{count} records -> {}", path.display());
 # Ok::<(), std::io::Error>(())
