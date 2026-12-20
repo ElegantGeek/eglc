@@ -149,6 +149,11 @@ cargo doc --no-deps --all-features
 
 纯 Rust 库（edition 2021），无平台相关代码：只要宿主能编译 Rust，就能嵌入。默认无第三方依赖；可选 `log-bridge` 依赖 `log 0.4`。不引入异步运行时，不依赖 serde。
 
-## 版本与许可
+## 版本与发布
 
-当前版本 `0.15.1`。MIT License，见 [LICENSE](LICENSE)。作者 Elegant Geek（elegantgeek.cn）；仓库 <https://github.com/ElegantGeek/eglc>。
+- 当前版本：`0.15.1`
+- 产物 / 下载：<https://github.com/ElegantGeek/eglc/releases>
+
+## 许可
+
+MIT License，见 [LICENSE](LICENSE)。作者 Elegant Geek（elegantgeek.cn）；仓库 <https://github.com/ElegantGeek/eglc>。
