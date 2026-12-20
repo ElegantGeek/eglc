@@ -1,0 +1,12 @@
+[package]
+name = "eglc-readonly-reader"
+version = "0.15.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "eglc-readonly-reader"
+path = "src/main.rs"
+
+[dependencies]
+eglc = { path = "../.." }

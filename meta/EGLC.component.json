@@ -1,12 +1,12 @@
 {
   "id": "EGLC",
   "name": "Elegant Geek Log Core",
-  "version": "0.14.4",
+  "version": "0.15.0",
   "spec": "EGR-2.0",
   "projectType": "single",
   "kind": "rust-crate",
   "language": "rust",
-  "summary": "Pure Rust logging library for host projects: audit events and diagnostics, framed storage, query, stats and JSONL export. No built-in MCP server, demo or platform adapters.",
+  "summary": "EGLC: embeddable Rust logging SDK for audit events and diagnostics, framed storage, cursor query, stats and JSONL export. No built-in MCP server, demo or platform adapters.",
   "capabilities": [
     {
       "id": "open",
@@ -57,6 +57,7 @@
       "meta/README.md",
       "docs/API.md",
       "docs/ADOPT.md",
+      "docs/ARCHITECTURE.md",
       "docs/MCP.md",
       "docs/EXPORT.md",
       "docs/REVIEW.md",
@@ -106,12 +107,26 @@
       "eglc::export",
       "eglc::collect_stats",
       "eglc::Record::to_json_line",
-      "eglc::Page::to_jsonl"
+      "eglc::Page::to_jsonl",
+      "eglc::Core::event_at",
+      "eglc::Core::diag_error",
+      "eglc::Core::export_named",
+      "eglc::Core::install_panic_hook",
+      "eglc::Core::flush",
+      "eglc::Core::environment",
+      "eglc::Core::current_session",
+      "eglc::Core::install_log_bridge",
+      "eglc::now_ns",
+      "eglc::sanitize_project",
+      "eglc::error_reason",
+      "eglc::Order",
+      "eglc::FsyncPolicy",
+      "eglc::Op"
     ]
   },
   "delivery": {
     "bundle": "zip",
-    "bundleName": "EG-eglc-bundle-v0.14.4.zip",
+    "bundleName": "EG-eglc-bundle-v0.15.0.zip",
     "sourceExcludes": [
       ".git",
       "target",

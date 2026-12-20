@@ -1,21 +1,31 @@
 # Changelog
 
-## [Unreleased]
+## [0.15.0] - 2026-12-20
 
-### Fixed
-
-- 同秒并发导出（`export_named` / `export_default` / `export_bundle`，以及 MCP `share_logs mode=file`）改为原子占名：`create_new` / `create_dir` 失败于 `AlreadyExists` 时顺延后缀，不再出现两个调用方拿到同一路径、后写覆盖先写。
-- `max_age_days` 设为“永久”类大值（> 约 20776 天）时，prune 的毫秒减法改为饱和：debug 构建不再 panic，release 构建不再把 cutoff 回绕成极大值而删光历史分段。
-- MCP `triage` 的 `window` 上限与 `query` 内部页上限统一为 10000，`window` 6000–10000 不再静默只扫 5000 条。
-- MCP `share_logs` 支持 `cursor` 续读：`_meta.next_cursor` 可传回同一工具；被字符预算截断的页给出“最后一条已返回记录之后”的准确游标，不再跳过未返回记录。
-- `meta/EGLC.component.json` 的 `delivery.bundleName` / `delivery.demo.name` 对齐 `EG-eglc-*` 产物命名。
-- 最小示例 `examples/minimal` 的 `version` 字段改为 `CARGO_PKG_VERSION`，不再写死 0.11.0。
-- 消除 `cargo clippy --all-targets --all-features` 唯一一条 warning（`needless_borrow`）。
+EGLC 0.15.0：SDK 化整理——纯 Rust 日志库（Rust SDK）的完整形态。对外只保留 Rust 接口，补齐 SDK 文档、示例、集成测试与 CI。
 
 ### Added
 
+- SDK 示例：`examples/audit_trail/`（异步写入、会话、`begin`/`finish`/`fail`、`filter_fields`、`diag_error`、游标分页、导出、support bundle、`stats`、`clear`）、`examples/log_bridge/`（`log` 门面）、`examples/readonly_reader/`（外部只读入口），以及 `examples/README.md`。
+- 公共 API 集成测试：`tests/sdk_flow.rs`、`tests/log_bridge.rs`（只用 crate 公开导出的符号）。
+- 一键门禁脚本 `scripts/ci.sh`（fmt、clippy `-D warnings`、默认与全特性测试、跑全部示例、`cargo doc`）。
+- 文档：`docs/ARCHITECTURE.md`（模块结构、读写路径、可靠性保证）；`README.md` 与 `docs/API.md` 重写为完整 SDK 参考（Config 默认值表、Query/Page/Record/Stats/Health 字段、只读入口、feature 开关）。
+- 根 `LICENSE`（MIT）；`Cargo.toml` 补齐 `repository` / `documentation` / `readme` / `keywords` / `categories` 与 docs.rs 元数据。
 - `Record::to_json_line()`、`Page::to_jsonl()`：与 JSONL 导出完全相同的单行/整页文本编码，方便宿主自己做“复制日志”或自建 MCP 工具。
 - 公开只读入口：`eglc::query`、`eglc::export`、`eglc::collect_stats`，外部只读进程不必 `Core::open`（不会触发 Writer 与 retention）。
+
+### Changed
+
+- 版本号 0.14.4 → 0.15.0（移除了 `mcp` feature 与 demo，按 SemVer 作为破坏性变更升 minor）。
+
+### Fixed
+
+- 同秒并发导出（`export_named` / `export_default` / `export_bundle`）改为原子占名：`create_new` / `create_dir` 失败于 `AlreadyExists` 时顺延后缀，不再出现两个调用方拿到同一路径、后写覆盖先写。
+- `max_age_days` 设为“永久”类大值（> 约 20776 天）时，prune 的毫秒减法改为饱和：debug 构建不再 panic，release 构建不再把 cutoff 回绕成极大值而删光历史分段。
+- 分页上限统一为 10000（原 MCP `triage` 的窗口限制不再存在）。
+- `meta/EGLC.component.json` 的 `delivery.bundleName` 对齐 `EG-eglc-bundle-v0.15.0.zip`。
+- 最小示例 `examples/minimal` 的 `version` 字段改为 `CARGO_PKG_VERSION`，不再写死 0.11.0。
+- 消除 `cargo clippy --all-targets --all-features` 的全部 warning（`needless_borrow`、残留的 `mcp` cfg）。
 
 ### Removed
 

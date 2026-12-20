@@ -627,8 +627,8 @@ impl Core {
         self.inner.flush()
     }
 
-    /// Writes a caller-built record, filling in sequence, timestamp and thread id
-    /// when they are still zero. Used by the FFI layer for paired `end` events.
+    /// Writes a caller-built record, filling in sequence, timestamp and thread id.
+    /// Hosts use it to replay or forward records they built themselves.
     pub fn write_record(&self, mut rec: Record) -> io::Result<()> {
         rec.seq = self.inner.next_seq();
         if rec.ts_ns == 0 {
@@ -1627,7 +1627,8 @@ mod tests {
             ..Config::default()
         })
         .unwrap();
-        core.event("a.one", Phase::Start, "first", r#"{"n":1}"#).unwrap();
+        core.event("a.one", Phase::Start, "first", r#"{"n":1}"#)
+            .unwrap();
         core.event("a.two", Phase::End, "second", "{}").unwrap();
         let page = core.query(&Query::default()).unwrap();
         let jsonl = page.to_jsonl();
@@ -1696,8 +1697,13 @@ mod tests {
         {
             let core = Core::open(cfg.clone()).unwrap();
             for i in 0..80 {
-                core.event("pad", Phase::Info, &format!("{i} {}", "x".repeat(100)), "{}")
-                    .unwrap();
+                core.event(
+                    "pad",
+                    Phase::Info,
+                    &format!("{i} {}", "x".repeat(100)),
+                    "{}",
+                )
+                .unwrap();
             }
             core.flush().unwrap();
         }
@@ -1710,7 +1716,10 @@ mod tests {
         .unwrap();
         core.flush().unwrap();
         let after = reader::list_segments(&dir).unwrap().len();
-        assert_eq!(before, after, "a huge max_age_days must not delete segments");
+        assert_eq!(
+            before, after,
+            "a huge max_age_days must not delete segments"
+        );
     }
 
     #[test]

@@ -17,13 +17,14 @@
 - 最小示例：`examples/minimal/`
 - 身份：`meta/identity.json`
 - 接入必问项：`docs/ADOPT.md`
+- 架构与可靠性：`docs/ARCHITECTURE.md`
 - 对接 MCP 的建议映射：`docs/MCP.md`
 - 默认导出：`<Config.dir>/exports/<项目名>-<YYYYMMDD>-<HHMMSS>.jsonl`（JSON Lines，不是 TXT）
 - support bundle：`Core::export_bundle` 生成 `logs.jsonl` / `environment.txt` / `scope.txt`
 
 ## 版本
 
-`0.14.4`
+`0.15.0`
 
 ## 交付
 

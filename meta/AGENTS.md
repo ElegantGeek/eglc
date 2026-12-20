@@ -10,13 +10,14 @@
 3. `meta/README.md`
 4. `docs/API.md`
 5. `docs/ADOPT.md`
-6. `docs/MCP.md`（宿主自行对接 MCP 的建议映射）
-7. `docs/EVENT_SCHEMA.md`
-8. `docs/FORMAT.md`
-9. `schema/eglc-log.schema.json`
-10. `Cargo.toml`
-11. `src/lib.rs`
-12. `examples/minimal/`
+6. `docs/ARCHITECTURE.md`
+7. `docs/MCP.md`（宿主自行对接 MCP 的建议映射）
+8. `docs/EVENT_SCHEMA.md`
+9. `docs/FORMAT.md`
+10. `schema/eglc-log.schema.json`
+11. `Cargo.toml`
+12. `src/lib.rs`
+13. `examples/README.md`（minimal / audit_trail / log_bridge / readonly_reader）
 
 ## 职责
 
@@ -58,7 +59,7 @@
 ## 验收
 
 - `egcs check .` 为 0 FAIL。
-- 组件根 `cargo build` 与 `cargo test` 通过。
+- 组件根 `cargo fmt --all -- --check`、`cargo clippy --all-targets --all-features -- -D warnings`、`cargo test`、`cargo test --all-features`、`cargo doc --no-deps --all-features` 全部通过。
 - `cargo run --manifest-path examples/minimal/Cargo.toml` 能输出导出路径。
 - 外部宿主以 path dependency 跑 `cargo test`，覆盖 session、异步 flush、support bundle 与 panic 收尾。
 - `egcs deliver . --out dist --share-url <公开链接>` 生成四件；`egcs verify dist` 通过。

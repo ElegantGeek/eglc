@@ -170,7 +170,8 @@ impl Writer {
         // yields cutoff 0, which never matches, instead of underflowing into
         // a panic (debug) or a wrapped cutoff that deletes every old segment.
         let cutoff_ms = if self.max_age_days > 0 {
-            (crate::now_ns() / 1_000_000).saturating_sub((self.max_age_days as u64).saturating_mul(86_400_000))
+            (crate::now_ns() / 1_000_000)
+                .saturating_sub((self.max_age_days as u64).saturating_mul(86_400_000))
         } else {
             0
         };

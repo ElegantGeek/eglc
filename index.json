@@ -1,7 +1,7 @@
 {
   "id": "EGLC",
   "name": "Elegant Geek Log Core",
-  "version": "0.14.4",
+  "version": "0.15.0",
   "spec": "EGR-2.0",
   "projectType": "single",
   "manifest": "meta/EGLC.component.json",
@@ -21,14 +21,14 @@
     {
       "id": "docs",
       "path": "docs",
-      "summary": "API、接入、导出命名与事件规范",
+      "summary": "API、接入、架构、导出命名、事件规范与 MCP 对接建议",
       "entry": "docs/API.md"
     },
     {
       "id": "examples",
-      "path": "examples/minimal",
-      "summary": "最小可运行宿主示例",
-      "entry": "examples/minimal/Cargo.toml"
+      "path": "examples",
+      "summary": "SDK 示例集合：minimal / audit_trail / log_bridge / readonly_reader",
+      "entry": "examples/README.md"
     },
     {
       "id": "schema",
@@ -53,6 +53,12 @@
       "path": "assets/brand",
       "summary": "开源仓库展示图标",
       "entry": "assets/brand/eglc-icon-192.png"
+    },
+    {
+      "id": "license",
+      "path": "LICENSE",
+      "summary": "MIT 许可证",
+      "entry": "LICENSE"
     }
   ],
   "deliverySpec": "EGR-4.0",
