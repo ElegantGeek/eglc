@@ -132,7 +132,6 @@ cargo run --manifest-path examples/readonly_reader/Cargo.toml  # 只读进程
 | [schema/eglc-log.schema.json](schema/eglc-log.schema.json) | JSONL 记录 JSON Schema |
 | [meta/CHANGELOG.md](meta/CHANGELOG.md) | 版本历史 |
 | [meta/AGENTS.md](meta/AGENTS.md) | 给 AI 的接入读序入口 |
-| [skills/eglc/SKILL.md](skills/eglc/SKILL.md) | 配套接入 skill（AI 代理按它接入/使用 EGLC） |
 
 ## 开发与验证
 

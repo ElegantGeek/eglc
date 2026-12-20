@@ -10,7 +10,7 @@ documentation = "https://docs.rs/eglc"
 readme = "README.md"
 keywords = ["logging", "audit", "structured-logging", "jsonl", "embedded"]
 categories = ["development-tools::debugging", "development-tools::testing"]
-exclude = ["audits", "meta", "index.json", "scripts", "skills", "RELEASE.md"]
+exclude = ["audits", "meta", "index.json", "scripts", "RELEASE.md"]
 
 [lib]
 path = "src/lib.rs"
