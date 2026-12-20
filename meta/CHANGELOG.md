@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.15.2] - 2026-12-20
+
+EGLC 0.15.2：Review 修复——`filter_fields` 支持 JSON UTF-16 代理对转义键，并清理旧交付文档引用。
+
+### Fixed
+
+- `filter_fields` 现在按 JSON 规则合并 `\uD800`–`\uDBFF` 与后续 `\uDC00`–`\uDFFF` 代理对，emoji 等非 BMP 字符作为转义键时可正确匹配白名单；不再因单个代理对键把整个字段对象降级为 `{}`。孤立代理仍安全降级为 `{}`。
+- `meta/AGENTS.md`、`meta/README.md`、`docs/ADOPT.md` 清理旧四件交付与不存在入口文件的引用，统一描述当前三件发布集（Source.tar.gz + CHANGELOG + SHA256SUMS）。
+
+### Changed
+
+- 版本号 0.15.1 → 0.15.2。
+- 新增代理对转义键、ASCII 键共存与孤立代理输入的回归测试。
+
 ## [0.15.1] - 2026-12-20
 
 EGLC 0.15.1：Review 修复——导出顺序、newest 分页稳定性、JSONL 单行保证与异步背压返回。

@@ -1,6 +1,6 @@
 [package]
 name = "eglc"
-version = "0.15.1"
+version = "0.15.2"
 edition = "2021"
 description = "EGLC: embeddable Rust logging SDK for audit events, diagnostics, framed storage, query, stats and JSONL export."
 license = "MIT"

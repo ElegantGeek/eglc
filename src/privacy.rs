@@ -77,4 +77,28 @@ mod tests {
             r#"{"文本":"中文"}"#
         );
     }
+
+    #[test]
+    fn surrogate_pair_escaped_keys_are_decoded() {
+        assert_eq!(
+            filter_fields(r#"{"\ud83d\ude00":"ok","count":3}"#, &["😀", "count"]),
+            r#"{"😀":"ok","count":3}"#
+        );
+        assert_eq!(
+            filter_fields(r#"{"\ud83d\ude00":"ok","count":3}"#, &["count"]),
+            r#"{"count":3}"#
+        );
+    }
+
+    #[test]
+    fn lone_surrogate_keys_remain_rejected() {
+        assert_eq!(
+            filter_fields(r#"{"\ud83d":"ok","count":3}"#, &["😀", "count"]),
+            "{}"
+        );
+        assert_eq!(
+            filter_fields(r#"{"\ude00":"ok","count":3}"#, &["😀", "count"]),
+            "{}"
+        );
+    }
 }

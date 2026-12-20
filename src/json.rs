@@ -287,8 +287,25 @@ fn decode_string(raw: &[u8]) -> Option<String> {
                 b'u' => {
                     let hex = text.get(i + 2..i + 6)?;
                     let code = u16::from_str_radix(hex, 16).ok()?;
-                    let ch = char::from_u32(code as u32)?;
-                    out.push(ch);
+                    if (0xD800..=0xDBFF).contains(&code) {
+                        let low_escape = text.get(i + 6..i + 12)?;
+                        if !low_escape.starts_with("\\u") {
+                            return None;
+                        }
+                        let low = u16::from_str_radix(&low_escape[2..], 16).ok()?;
+                        if !(0xDC00..=0xDFFF).contains(&low) {
+                            return None;
+                        }
+                        let combined =
+                            0x10000 + (((code as u32) - 0xD800) << 10) + ((low as u32) - 0xDC00);
+                        out.push(char::from_u32(combined)?);
+                        i += 12;
+                        continue;
+                    }
+                    if (0xDC00..=0xDFFF).contains(&code) {
+                        return None;
+                    }
+                    out.push(char::from_u32(code as u32)?);
                     i += 6;
                     continue;
                 }

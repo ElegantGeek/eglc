@@ -36,7 +36,7 @@ EGLC 保留完整能力，但不等于宿主必须把每个能力都接进去。
 ## 接入步骤
 
 1. 读 `meta/identity.json`，确认作者、域名与命名空间。
-2. 按 `meta/AGENTS.md` 的读序读完；若从发布目录接入，先读 `GUIDE`。
+2. 按 `meta/AGENTS.md` 的读序读完；若从发布包接入，解压源码包后同样从根 `README.md` 与 `meta/AGENTS.md` 开始。
 3. 宿主 `Cargo.toml` 加路径或 git 依赖：`eglc = { path = "<组件目录>" }`。
 4. 照 `examples/minimal/` 接，保留一套实现；宿主自行决定界面、导出后的分享方式和是否接 MCP。
 5. 运行 `cargo build`、`cargo test`，或 `bash scripts/ci.sh` 跑完整门禁。

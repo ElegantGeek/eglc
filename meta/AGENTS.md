@@ -54,7 +54,7 @@
 - `Cargo.toml` 是版本源；改版本时同步 `meta/VERSION` 与 `meta/CHANGELOG.md`。
 - 不内置 MCP：对接 MCP 由宿主自行完成，核心只提供 `query` / `stats` / `export` / `Record::to_json_line` / `Page::to_jsonl` 等接口（映射见 `docs/MCP.md`）。
 - 品牌名 `EGLC` 与图标用于仓库展示；导出文件名使用宿主项目名。
-- 交付四件：`bundle`、`CHANGELOG`、`GUIDE`、`SHA256SUMS`；`GUIDE` 是 EGM / EGH 的唯一机器入口。
+- 发布集三件：`EG-eglc-Source-v<版本>.tar.gz`、`EG-eglc-CHANGELOG-v<版本>.md`、`EG-eglc-SHA256SUMS-v<版本>.txt`（无独立二进制产物）。
 
 ## 验收
 

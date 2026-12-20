@@ -43,7 +43,7 @@ let core = Core::open(Config {
     ..Config::default()
 })?;
 core.install_panic_hook();     // 可选：panic 走独立 crash writer
-core.event("app.start", Phase::Start, "cold start", r#"{"version":"0.15.1"}"#)?;
+core.event("app.start", Phase::Start, "cold start", r#"{"version":"0.15.2"}"#)?;
 
 let (path, count) = core.export_default(&Query::default(), "my_app")?;
 println!("{count} records -> {}", path.display());
@@ -151,7 +151,7 @@ cargo doc --no-deps --all-features
 
 ## 版本与发布
 
-- 当前版本：`0.15.1`
+- 当前版本：`0.15.2`
 - 产物 / 下载：<https://github.com/ElegantGeek/eglc/releases>
 
 ## 许可

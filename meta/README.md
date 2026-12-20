@@ -23,11 +23,11 @@
 
 ## 版本
 
-`0.15.1`
+`0.15.2`
 
 ## 交付
 
-`bundle`、`CHANGELOG`、`GUIDE`、`SHA256SUMS`；发布目录用 `EG-eglc-*` 命名，`GUIDE` 是 EGM / EGH 的机器入口。
+发布集三件：`EG-eglc-Source-v<版本>.tar.gz`、`EG-eglc-CHANGELOG-v<版本>.md`、`EG-eglc-SHA256SUMS-v<版本>.txt`（无独立二进制产物）；发布目录用 `EG-eglc-*` 命名。
 
 ## 构建
 
