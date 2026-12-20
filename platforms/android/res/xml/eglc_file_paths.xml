@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 覆盖 EGLC 的导出目录：<Config.dir>/exports -->
+<paths>
+    <files-path name="eglc_exports" path="eglc/exports/" />
+    <cache-path name="eglc_cache" path="eglc/" />
+</paths>
