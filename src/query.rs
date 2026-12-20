@@ -13,7 +13,7 @@ pub enum Order {
     /// Oldest first; cursor is a byte offset. Best for export and chronological views.
     #[default]
     OldestFirst,
-    /// Newest first; cursor is `rev:<ts_ns>:<seq>`. Best for a log viewer's first screen.
+    /// Newest first; cursor is `rev:<segment>#<frame offset>`. Best for a log viewer's first screen.
     NewestFirst,
 }
 
@@ -121,7 +121,7 @@ pub(crate) fn record_json(s: &mut String, r: &Record) {
     crate::json::escape_into(s, &r.message);
     s.push_str("\",\"fields\":");
     if crate::json::looks_like_object(&r.fields) {
-        s.push_str(&r.fields);
+        crate::json::push_object_single_line(s, &r.fields);
     } else {
         s.push_str("{\"_raw\":\"");
         crate::json::escape_into(s, &r.fields);
@@ -251,22 +251,84 @@ fn query_oldest(dir: &Path, q: &Query) -> std::io::Result<Page> {
     })
 }
 
-fn parse_rev_cursor(c: &str) -> Option<(u64, u64)> {
+enum RevBound {
+    /// Current cursor: `rev:<segment name>#<frame start offset>`; only records
+    /// strictly before this file position are returned on the next page.
+    Position { segment: String, offset: u64 },
+    /// Legacy `rev:<ts_ns>:<seq>` cursor from 0.15.0.
+    Timestamp { ts_ns: u64, seq: u64 },
+}
+
+fn parse_rev_cursor(c: &str) -> Option<RevBound> {
     let rest = c.strip_prefix("rev:")?;
+    if let Some((segment, offset)) = rest.rsplit_once('#') {
+        if !segment.is_empty() {
+            return Some(RevBound::Position {
+                segment: segment.to_string(),
+                offset: offset.parse().ok()?,
+            });
+        }
+    }
     let (ts, seq) = rest.split_once(':')?;
-    Some((ts.parse().ok()?, seq.parse().ok()?))
+    Some(RevBound::Timestamp {
+        ts_ns: ts.parse().ok()?,
+        seq: seq.parse().ok()?,
+    })
+}
+
+struct Hit {
+    record: Record,
+    segment: String,
+    offset: u64,
+}
+
+fn position_allows(segment: &str, offset: u64, bound: Option<&RevBound>) -> bool {
+    match bound {
+        None => true,
+        Some(RevBound::Position {
+            segment: bound_segment,
+            offset: bound_offset,
+        }) => {
+            segment < bound_segment.as_str()
+                || (segment == bound_segment.as_str() && offset < *bound_offset)
+        }
+        Some(RevBound::Timestamp { .. }) => true,
+    }
+}
+
+fn cursor_allows(segment: &str, offset: u64, rec: &Record, bound: Option<&RevBound>) -> bool {
+    position_allows(segment, offset, bound)
+        && match bound {
+            Some(RevBound::Timestamp { ts_ns, seq }) => {
+                rec.ts_ns < *ts_ns || (rec.ts_ns == *ts_ns && rec.seq < *seq)
+            }
+            _ => true,
+        }
 }
 
 /// Newest-first with the sparse index: walk blocks from the newest segment
 /// backwards, and only decode the block(s) needed to fill one page. A missing
 /// or corrupt index degrades to one block per segment, which is still correct.
+///
+/// Pagination is ordered strictly by append position (segment name + frame
+/// offset), not by `(ts_ns, seq)`, so concurrent writers and caller-supplied
+/// timestamps cannot make records disappear between pages.
 fn query_newest(dir: &Path, q: &Query) -> std::io::Result<Page> {
     let limit = q.limit.clamp(1, MAX_PAGE_LIMIT);
     let matcher = Matcher::new(q);
     let bound = q.cursor.as_deref().and_then(parse_rev_cursor);
-    let mut items: Vec<Record> = Vec::with_capacity(limit + 1);
+    let mut items: Vec<Hit> = Vec::with_capacity(limit + 1);
 
     'segments: for seg in list_segments(dir)?.iter().rev() {
+        if let Some(RevBound::Position {
+            segment: bound_segment,
+            ..
+        }) = bound.as_ref()
+        {
+            if seg.name.as_str() > bound_segment.as_str() {
+                continue;
+            }
+        }
         let len = match std::fs::metadata(&seg.path) {
             Ok(m) if m.len() > 0 => m.len(),
             _ => continue,
@@ -275,10 +337,23 @@ fn query_newest(dir: &Path, q: &Query) -> std::io::Result<Page> {
         let before_segment = items.len();
 
         for (start, end) in blocks.iter().rev() {
+            if let Some(RevBound::Position {
+                segment: bound_segment,
+                offset: bound_offset,
+            }) = bound.as_ref()
+            {
+                if seg.name == *bound_segment && start >= bound_offset {
+                    continue;
+                }
+            }
             let mut chunk = Vec::new();
-            if read_block(seg, *start, *end, |rec| {
-                if matcher.matches(rec) && older_than(rec, bound) {
-                    chunk.push(rec.clone());
+            if read_block(seg, *start, *end, |rec, offset| {
+                if matcher.matches(rec) && cursor_allows(&seg.name, offset, rec, bound.as_ref()) {
+                    chunk.push(Hit {
+                        record: rec.clone(),
+                        segment: seg.name.clone(),
+                        offset,
+                    });
                 }
                 true
             })
@@ -287,8 +362,11 @@ fn query_newest(dir: &Path, q: &Query) -> std::io::Result<Page> {
                 // A damaged index can point into the middle of a frame. Drop this
                 // segment's partial result and rescan it linearly.
                 items.truncate(before_segment);
-                for rec in scan_segment(seg, len, &matcher, bound)?.into_iter().rev() {
-                    items.push(rec);
+                for hit in scan_segment(seg, len, &matcher, bound.as_ref())?
+                    .into_iter()
+                    .rev()
+                {
+                    items.push(hit);
                     if items.len() > limit {
                         break 'segments;
                     }
@@ -296,8 +374,8 @@ fn query_newest(dir: &Path, q: &Query) -> std::io::Result<Page> {
                 continue 'segments;
             }
             // read_block walks forward; the page needs newest first.
-            for rec in chunk.into_iter().rev() {
-                items.push(rec);
+            for hit in chunk.into_iter().rev() {
+                items.push(hit);
                 if items.len() > limit {
                     break 'segments;
                 }
@@ -308,10 +386,13 @@ fn query_newest(dir: &Path, q: &Query) -> std::io::Result<Page> {
     let has_more = items.len() > limit;
     items.truncate(limit);
     let next_cursor = if has_more {
-        items.last().map(|r| format!("rev:{}:{}", r.ts_ns, r.seq))
+        items
+            .last()
+            .map(|hit| format!("rev:{}#{}", hit.segment, hit.offset))
     } else {
         None
     };
+    let items = items.into_iter().map(|hit| hit.record).collect();
     Ok(Page {
         items,
         next_cursor,
@@ -319,23 +400,20 @@ fn query_newest(dir: &Path, q: &Query) -> std::io::Result<Page> {
     })
 }
 
-fn older_than(rec: &Record, bound: Option<(u64, u64)>) -> bool {
-    match bound {
-        None => true,
-        Some((bts, bseq)) => rec.ts_ns < bts || (rec.ts_ns == bts && rec.seq < bseq),
-    }
-}
-
 fn scan_segment(
     seg: &crate::reader::SegmentInfo,
     len: u64,
     matcher: &Matcher,
-    bound: Option<(u64, u64)>,
-) -> std::io::Result<Vec<Record>> {
+    bound: Option<&RevBound>,
+) -> std::io::Result<Vec<Hit>> {
     let mut chunk = Vec::new();
-    read_block(seg, 0, len, |rec| {
-        if matcher.matches(rec) && older_than(rec, bound) {
-            chunk.push(rec.clone());
+    read_block(seg, 0, len, |rec, offset| {
+        if matcher.matches(rec) && cursor_allows(&seg.name, offset, rec, bound) {
+            chunk.push(Hit {
+                record: rec.clone(),
+                segment: seg.name.clone(),
+                offset,
+            });
         }
         true
     })?;

@@ -34,7 +34,7 @@
 
 ## 明确边界
 
-- 异步队列是 opt-in；队列满时 `event` 返回 `Ok`，丢弃只体现在 `health().dropped`，宿主必须接受这个语义。
+- 异步队列是 opt-in；队列满时本次 `event` 返回 `WouldBlock`，同时计入 `health().dropped` / `last_failure = "queue_full"`。
 - `Session` 是线程本地守卫，不能跨线程移动；跨线程任务要在目标线程重新 `start_session`。
 - `filter_fields` 是 key 白名单，不是自动脱敏器；不会自动套用到 `event` / `diag`。
 - `export_bundle` 产出目录，不是 zip；压缩由宿主或发布流程完成。

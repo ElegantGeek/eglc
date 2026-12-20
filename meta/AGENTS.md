@@ -43,7 +43,7 @@
 
 - 逻辑只在 `src/`；示例只转调组件入口。
 - 一个宿主进程一个 `Core`，跨线程 `Clone` 共享；需要全局 logger 或 panic 捕获时，由宿主显式调用 `install_panic_hook` 或接入 `log` feature。
-- `queue_capacity = 0` 为默认同步写入；大于 0 才启用有界异步队列，队列满按 `health().dropped` 计数。审计事件不应在不知情时丢。
+- `queue_capacity = 0` 为默认同步写入；大于 0 才启用有界异步队列，队列满时写入返回 `WouldBlock` 并按 `health().dropped` 计数。审计事件不应在不知情时丢。
 - `Session` 是线程本地守卫，不能跨线程移动；`start_session` 后同一线程的 event/diag 自动带 `session`。
 - `event` 写业务/审计事实，`diag` 写开发诊断，不混流。
 - `fields` 必须是 JSON 对象；不写 token、密码、手机号、证件号、cookie 或精确位置。

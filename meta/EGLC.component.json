@@ -1,7 +1,7 @@
 {
   "id": "EGLC",
   "name": "Elegant Geek Log Core",
-  "version": "0.15.0",
+  "version": "0.15.1",
   "spec": "EGR-2.0",
   "projectType": "single",
   "kind": "rust-crate",
@@ -126,7 +126,7 @@
   },
   "delivery": {
     "bundle": "zip",
-    "bundleName": "EG-eglc-bundle-v0.15.0.zip",
+    "bundleName": "EG-eglc-bundle-v0.15.1.zip",
     "sourceExcludes": [
       ".git",
       "target",

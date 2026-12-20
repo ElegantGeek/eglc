@@ -16,7 +16,7 @@ EGLC 是一个进程内嵌的 Rust 日志 SDK（library crate）。它不启动�
 | `src/crash.rs` | 独立 crash sink：panic 记录写入 `*-crash-*.lgc`，不经过普通写入器锁 |
 | `src/index.rs` | `.idx` 稀疏索引读写与校验（CRC 保护；损坏时退化为整段扫描） |
 | `src/reader.rs` | 分段枚举、帧遍历、游标格式、统计 |
-| `src/query.rs` | `Query` / `Matcher` / `Page`；oldest（文件偏移游标）与 newest（`rev:` 游标 + 索引倒序块扫描）两种分页 |
+| `src/query.rs` | `Query` / `Matcher` / `Page`；oldest（下一帧偏移游标）与 newest（`rev:<seg>#<frame offset>` 游标 + 索引倒序块扫描）两种分页 |
 | `src/export.rs` | JSONL 流式导出；`export_new` 用 `create_new` 原子占名 |
 | `src/export_name.rs` | `<项目名>-<YYYYMMDD>-<HHMMSS>.jsonl` 命名与项目名清洗 |
 | `src/privacy.rs` | `filter_fields` key 白名单 |
@@ -25,7 +25,7 @@ EGLC 是一个进程内嵌的 Rust 日志 SDK（library crate）。它不启动�
 ## 写入路径
 
 1. `Core::event` / `diag` 构造 `Record`，补 `seq`（进程内单调）、`ts_ns`、`thread_id`、调用位置，并注入线程本地 `session`。
-2. `Inner::write` 校验 `fields` 为 JSON 对象、长度在上限内；`diag` 先过 `min_diag_level` 门槛。
+2. `Inner::write` 校验 action/message/file/session 长度与总 payload 上限；`fields` 原样存储，输出 JSONL 时若为合法对象则压缩为单行（非法对象包装为 `_raw`）；`diag` 先过 `min_diag_level` 门槛。
 3. 同步模式直接进 `Writer`；异步模式进有界 `mpsc` 队列，由后台 worker 串行写（保持单写者）。
 4. `Writer` 把帧追加到缓冲区，达到 32 KiB 阈值或轮转条件时落盘到 `.lgc`，同时把每块首帧偏移写入 `.idx`。
 5. 轮转 / 重开 / 统计时执行保留策略：`max_files`、`max_age_days`、`max_total_bytes`。
@@ -33,7 +33,7 @@ EGLC 是一个进程内嵌的 Rust 日志 SDK（library crate）。它不启动�
 ## 读取路径
 
 - **oldest 分页**：按文件名（时间序）顺序遍历分段，游标是 `分段名#下一帧偏移`，从游标位置继续顺序扫描匹配记录。
-- **newest 分页**：倒序遍历分段，借助 `.idx` 的块边界只解码需要的块，游标是 `rev:<ts_ns>:<seq>`，按 `(ts_ns, seq)` 严格递减继续。
+- **newest 分页**：倒序遍历分段，借助 `.idx` 的块边界只解码需要的块；游标是 `rev:<seg>#<frame offset>`，按追加位置（分段名 + 帧偏移）严格递减，不依赖 `(ts_ns, seq)`，因此并发写入或回放旧时间戳也不会漏记录（仍兼容旧 `rev:<ts_ns>:<seq>` 游标）。
 - 索引缺失或损坏（CRC 不匹配）时退化为整段线性扫描，结果仍然正确。
 - 所有读取对损坏帧采取"停在第一处损坏"策略，此前已写入的记录依然可读。
 
@@ -43,7 +43,7 @@ EGLC 是一个进程内嵌的 Rust 日志 SDK（library crate）。它不启动�
 - **panic 捕获**：`install_panic_hook` 注册进程级 hook，panic 记录写独立 crash 分段，不等待普通写入器锁，避免死锁；支持同一进程重复调用（只保留最近 Core，不重复挂钩子）。
 - **导出不覆盖**：同秒命名通过 `create_new` / `create_dir` 原子抢占，并发导出各得不同文件；失败时顺延 `-2`、`-3`…
 - **保留策略下溢保护**：`max_age_days` 极大值按饱和计算（等同本次不按年龄删除），不会 panic 或误删全部历史段。
-- **队列背压可见**：异步队列满时不阻塞调用方，丢弃计数与原因通过 `health()` 暴露。
+- **队列背压可见**：异步队列满时不阻塞调用方，本次写入返回 `ErrorKind::WouldBlock`，丢弃计数与原因通过 `health()` 暴露。
 - **隐私边界**：`diag_error` 不写错误消息；`filter_fields` 只保留白名单 key；`export_bundle` 的 `scope.txt` 不写关键字原文。
 
 ## 并发模型

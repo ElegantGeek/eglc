@@ -15,7 +15,7 @@
 - **会话与成对操作**：`start_session` 让同线程后续记录自动带 `session`；`begin` 返回 `Op`，`finish` / `finish_with` / `fail` / drop 自动记录耗时。
 - **导出**：固定命名 `<项目名>-<YYYYMMDD>-<HHMMSS>.jsonl`，同秒并发导出自动追加 `-2` 不覆盖；`export_bundle` 生成 support 目录；`Record::to_json_line()` / `Page::to_jsonl()` 提供同编码的内存文本。
 - **隐私**：`filter_fields` key 白名单；`diag_error` 只记 `error_reason` 稳定分类，不复制可能含敏感信息的错误消息。
-- **同步 / 异步写入**：`queue_capacity = 0` 默认同步（审计不丢）；设为正数启用有界队列，用 `health()` 看排队、丢弃、写失败。
+- **同步 / 异步写入**：`queue_capacity = 0` 默认同步（审计不丢）；设为正数启用有界队列，队列满返回 `WouldBlock`，并用 `health()` 看排队、丢弃、写失败。
 - **只读入口**：`eglc::query` / `eglc::export` / `eglc::collect_stats` 让外部进程直接读日志目录，不创建 Writer、不触发 retention。
 - **可选 `log` 门面**：feature `log-bridge` + `install_log_bridge()`，第三方 crate 的 `log::info!` 等宏流入 EGLC 诊断流。
 - **方便对接 MCP**：每个能力都是独立 Rust 接口；宿主可以自行包成 MCP 工具（映射表见 [docs/MCP.md](docs/MCP.md)）。
@@ -43,7 +43,7 @@ let core = Core::open(Config {
     ..Config::default()
 })?;
 core.install_panic_hook();     // 可选：panic 走独立 crash writer
-core.event("app.start", Phase::Start, "cold start", r#"{"version":"0.15.0"}"#)?;
+core.event("app.start", Phase::Start, "cold start", r#"{"version":"0.15.1"}"#)?;
 
 let (path, count) = core.export_default(&Query::default(), "my_app")?;
 println!("{count} records -> {}", path.display());
@@ -151,4 +151,4 @@ cargo doc --no-deps --all-features
 
 ## 版本与许可
 
-当前版本 `0.15.0`。MIT License，见 [LICENSE](LICENSE)。作者 Elegant Geek（elegantgeek.cn）；仓库 <https://github.com/ElegantGeek/eglc>。
+当前版本 `0.15.1`。MIT License，见 [LICENSE](LICENSE)。作者 Elegant Geek（elegantgeek.cn）；仓库 <https://github.com/ElegantGeek/eglc>。

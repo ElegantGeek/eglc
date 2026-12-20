@@ -1,7 +1,7 @@
 {
   "id": "EGLC",
   "name": "Elegant Geek Log Core",
-  "version": "0.15.0",
+  "version": "0.15.1",
   "spec": "EGR-2.0",
   "projectType": "single",
   "manifest": "meta/EGLC.component.json",

@@ -69,9 +69,10 @@ fn parse_cursor(cursor: &str, segs: &[SegmentInfo]) -> Option<(usize, u64)> {
 
 /// Reads frames in `[start, end)` of one segment. Used by the indexed query path;
 /// a frame that would cross `end` is ignored so block boundaries stay honest.
+/// The callback receives the frame's starting byte offset in the segment.
 pub fn read_block<F>(seg: &SegmentInfo, start: u64, end: u64, mut f: F) -> io::Result<()>
 where
-    F: FnMut(&Record) -> bool,
+    F: FnMut(&Record, u64) -> bool,
 {
     if end <= start {
         return Ok(());
@@ -102,8 +103,9 @@ where
             Some(r) => r,
             None => break,
         };
+        let frame_off = off;
         off += frame_len;
-        if !f(&rec) {
+        if !f(&rec, frame_off) {
             return Ok(());
         }
     }

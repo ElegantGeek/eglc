@@ -1,7 +1,7 @@
 # EGLC API
 
 > 每个 `capabilities[].entry` 都必须出现在本文件；`egcs check` 用 C-06 核对。
-> 本文件描述 `eglc` 0.15.0 的全部公开符号。所有可能失败的调用返回 `std::io::Result`。
+> 本文件描述 `eglc` 0.15.1 的全部公开符号。所有可能失败的调用返回 `std::io::Result`。
 
 ## 快速导览
 
@@ -13,7 +13,7 @@ let core = Core::open(Config {
     app_id: "my_app".into(),
     ..Config::default()
 })?;
-core.event("app.start", Phase::Start, "cold start", r#"{"version":"0.15.0"}"#)?;
+core.event("app.start", Phase::Start, "cold start", r#"{"version":"0.15.1"}"#)?;
 let (path, count) = core.export_default(&Query::default(), "MyApp")?;
 println!("{count} records -> {}", path.display());
 # Ok::<(), std::io::Error>(())
@@ -35,7 +35,7 @@ println!("{count} records -> {}", path.display());
 | `max_total_bytes` | `u64` | 64 MiB（0 关） | 目录总字节预算 |
 | `fsync` | `FsyncPolicy` | `Batched` | `Never` / `Batched`（≤500ms）/ `Always` |
 | `min_diag_level` | `Level` | `Info` | 低于它的 diag 直接丢弃 |
-| `enable_event` | `bool` | `true` | event 流总开关，false 时 event/begin 不写 |
+| `enable_event` | `bool` | `true` | event 流总开关，false 时 event/begin/session.start/end 不写 |
 | `enable_diag` | `bool` | `true` | diag 流总开关 |
 | `console` | `bool` | `false` | 同时镜像到 stderr |
 | `tz_offset_min` | `i32` | 480 | 导出文件名本地时区偏移（分钟） |
@@ -67,7 +67,7 @@ println!("{count} records -> {}", path.display());
 | `health` | `() -> Health` | 队列深度、丢弃、写失败、最近失败类型 |
 | `environment` | `() -> io::Result<String>` | 不含记录内容的宿主/配置/健康报告 |
 | `clear` | `(u64 before_ns) -> io::Result<u64>` | 删除早于边界的整段；0 清空全部（含活跃段） |
-| `start_session` | `(&str label) -> Session` | 开启线程本地会话并写 `session.start` |
+| `start_session` | `(&str label) -> Session` | 开启线程本地会话；`enable_event=true` 时写 `session.start` |
 | `current_session` | `() -> Option<String>` | 当前线程活动会话 id |
 | `install_panic_hook` | `()` | 进程级 panic hook，panic 走独立 crash sink 记 Fatal |
 | `set_min_diag_level` / `min_diag_level` | `(Level)` / `() -> Level` | 运行期诊断门槛 |
@@ -75,7 +75,7 @@ println!("{count} records -> {}", path.display());
 
 ### 守卫类型
 
-- **`Session`**（线程绑定，不可 `Send`）：`id() -> &str`；`finish(self) -> io::Result<()>` 写 `session.end`；drop 时自动写 `session.end`。存活期间同线程所有 `event` / `diag` 自动带 `session`。
+- **`Session`**（线程绑定，不可 `Send`）：`id() -> &str`；`finish(self) -> io::Result<()>` 写 `session.end`；drop 时自动写 `session.end`。存活期间同线程所有 `event` / `diag` 自动带 `session`。`enable_event=false` 时不写 `session.start` / `session.end`，但 diag 仍带 session id。
 - **`Op`**（`begin` 返回）：`action() -> &str`；`finish(self)` 写 `end`（message `"ok"`）；`finish_with(self, message, fields)`；`fail(self, message)` 写 `fail`；drop 未收尾时自动写 `end`（message `"auto"`）。`start` / `end` 共享开始时的 session 与调用位置，`duration_ns` 自动计算。
 
 ## 查询：`eglc::Query` 与 `eglc::Page`
@@ -94,7 +94,9 @@ println!("{count} records -> {}", path.display());
 | `session` | `Option<String>` | `None` | 精确 session id |
 | `cursor` | `Option<String>` | `None` | 上一页的 `next_cursor` |
 | `limit` | `usize` | 200 | 每页条数，内部硬上限 10000 |
-| `order` | `Order` | `OldestFirst` | `OldestFirst`（游标 `<seg>#<offset>`）/ `NewestFirst`（游标 `rev:<ts_ns>:<seq>`） |
+| `order` | `Order` | `OldestFirst` | `OldestFirst`（游标 `<seg>#<next offset>`）/ `NewestFirst`（游标 `rev:<seg>#<frame offset>`） |
+
+`Query` 的 `order` 同时作用于 `query` 与 `export`：`export` 按请求顺序写出匹配记录；`cursor` 仅用于 `query` 翻页，`export` 总是导出全部匹配项。
 
 `Page`：`items: Vec<Record>`、`next_cursor: Option<String>`、`has_more: bool`；方法 `to_json() -> String`（`{"items":[...],"has_more":bool,"next_cursor":...,"count":N}`）、`to_jsonl() -> String`（每条一行，与导出一致）。`has_more` 仅在确实还有匹配记录时为真；游标只在 `has_more` 时有意义。
 
@@ -151,7 +153,7 @@ println!("{count} records -> {}", path.display());
 
 ## 写入模式与健康
 
-`queue_capacity = 0`（默认）：`event` / `diag` 在调用线程同步写，返回值即写入结果。`queue_capacity > 0`：有界队列 + 后台线程，`event` 返回 `Ok` 表示已入队；队列满时丢弃并计入 `health().dropped`、`last_failure = "queue_full"`。`flush` / `query` / `stats` / `export` 会先排空队列。
+`queue_capacity = 0`（默认）：`event` / `diag` 在调用线程同步写，返回值即写入结果。`queue_capacity > 0`：有界队列 + 后台线程，`event` 返回 `Ok` 表示已入队；队列满时不阻塞调用方，返回 `ErrorKind::WouldBlock`，同时计入 `health().dropped`、`last_failure = "queue_full"`。`flush` / `query` / `stats` / `export` 会先排空队列。
 
 ## 会话与 support bundle
 
@@ -186,5 +188,5 @@ assert_eq!(safe, r#"{"count":3}"#);
 - 日志正文是 **JSON Lines**，扩展名固定 `.jsonl`，不是 `.txt`。
 - 文件名固定为 `<项目名>-<YYYYMMDD>-<HHMMSS>.jsonl`，项目名由宿主传入，不能写 `EGLC`。
 - 日期时间按 `tz_offset_min` 的本地时间生成；同一秒重复（含并发）导出自动追加 `-2`、`-3`…，不覆盖。
-- 记录按 `order`（默认 `OldestFirst`）写出，一条一行，UTF-8 无 BOM，LF 结尾。
+- 记录按 `order`（默认 `OldestFirst`）写出，一条一行，UTF-8 无 BOM，LF 结尾；`fields` 是合法 JSON 对象时会压缩为单行，对象内字符串里的转义换行 `\n` 保持原样，保证每条记录占一行。
 - 详细规则见 `docs/EXPORT.md`。

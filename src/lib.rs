@@ -368,14 +368,16 @@ impl Session {
         );
         push_session(&id);
         let start_ns = now_ns();
-        let mut rec = Record::new_event("session.start", Phase::Start, label, "{}");
-        rec.session = id.clone();
-        rec.ts_ns = start_ns;
-        rec.seq = core.inner.next_seq();
-        rec.thread_id = thread_id();
-        rec.file = file.to_string();
-        rec.line = line;
-        let _ = core.inner.write(&rec);
+        if core.inner.cfg.enable_event {
+            let mut rec = Record::new_event("session.start", Phase::Start, label, "{}");
+            rec.session = id.clone();
+            rec.ts_ns = start_ns;
+            rec.seq = core.inner.next_seq();
+            rec.thread_id = thread_id();
+            rec.file = file.to_string();
+            rec.line = line;
+            let _ = core.inner.write(&rec);
+        }
         Session {
             core,
             id,
@@ -402,6 +404,10 @@ impl Session {
             return Ok(());
         }
         self.done = true;
+        if !self.core.inner.cfg.enable_event {
+            pop_session(&self.id);
+            return Ok(());
+        }
         let mut rec = Record::new_event("session.end", Phase::End, reason, "{}");
         rec.session = self.id.clone();
         rec.ts_ns = now_ns();
@@ -1776,5 +1782,159 @@ mod tests {
         assert_eq!(core.query(&Query::default()).unwrap().items.len(), 20);
         core.clear(0).unwrap();
         assert_eq!(core.query(&Query::default()).unwrap().items.len(), 0);
+    }
+
+    #[test]
+    fn newest_first_pagination_uses_append_order_not_timestamps() {
+        let dir = tmp("newest-order");
+        let core = Core::open(Config {
+            dir: dir.clone(),
+            app_id: "t".into(),
+            ..Config::default()
+        })
+        .unwrap();
+        let base = now_ns();
+        let mut first = Record::new_event("replay.first", Phase::Info, "newer-ts", "{}");
+        first.ts_ns = base + 200;
+        let mut second = Record::new_event("replay.second", Phase::Info, "older-ts", "{}");
+        second.ts_ns = base + 100;
+        core.write_record(first).unwrap();
+        core.write_record(second).unwrap();
+        core.flush().unwrap();
+
+        let p1 = core
+            .query(&Query {
+                order: Order::NewestFirst,
+                limit: 1,
+                ..Query::default()
+            })
+            .unwrap();
+        assert_eq!(p1.items[0].message, "older-ts");
+        assert!(p1.has_more);
+        let p2 = core
+            .query(&Query {
+                order: Order::NewestFirst,
+                limit: 1,
+                cursor: p1.next_cursor,
+                ..Query::default()
+            })
+            .unwrap();
+        assert_eq!(p2.items[0].message, "newer-ts");
+        assert!(!p2.has_more);
+    }
+
+    #[test]
+    fn export_respects_newest_first_order() {
+        let dir = tmp("export-order");
+        let core = Core::open(Config {
+            dir: dir.clone(),
+            app_id: "t".into(),
+            ..Config::default()
+        })
+        .unwrap();
+        for i in 0..3 {
+            core.event("order.item", Phase::Info, &format!("m{i}"), "{}")
+                .unwrap();
+        }
+        let out = dir.join("newest.jsonl");
+        let q = Query {
+            order: Order::NewestFirst,
+            ..Query::default()
+        };
+        assert_eq!(core.export(&q, &out).unwrap(), 3);
+        let text = fs::read_to_string(&out).unwrap();
+        let messages: Vec<&str> = text
+            .lines()
+            .map(|line| {
+                if line.contains("\"message\":\"m2\"") {
+                    "m2"
+                } else if line.contains("\"message\":\"m1\"") {
+                    "m1"
+                } else {
+                    "m0"
+                }
+            })
+            .collect();
+        assert_eq!(messages, vec!["m2", "m1", "m0"]);
+
+        let bundle = core
+            .export_bundle(&q, &dir.join("support"), "HostApp")
+            .unwrap();
+        let scope = fs::read_to_string(&bundle.scope_path).unwrap();
+        assert!(scope.contains("order: newest"));
+        let logs = fs::read_to_string(&bundle.log_path).unwrap();
+        let first = logs.lines().next().unwrap();
+        assert!(first.contains("\"message\":\"m2\""));
+    }
+
+    #[test]
+    fn pretty_fields_stay_single_line_in_jsonl() {
+        let dir = tmp("pretty-fields");
+        let core = Core::open(Config {
+            dir: dir.clone(),
+            app_id: "t".into(),
+            ..Config::default()
+        })
+        .unwrap();
+        core.event(
+            "pretty",
+            Phase::Info,
+            "multi-line fields",
+            " {\n  \"a\": 1,\n  \"s\": \"line\\nkeep\"\n} ",
+        )
+        .unwrap();
+        let page = core.query(&Query::default()).unwrap();
+        let jsonl = page.to_jsonl();
+        assert_eq!(jsonl.lines().count(), 1);
+        assert!(jsonl.contains("\"fields\":{\"a\":1,\"s\":\"line\\nkeep\"}"));
+        let out = dir.join("pretty.jsonl");
+        core.export(&Query::default(), &out).unwrap();
+        assert_eq!(fs::read_to_string(&out).unwrap(), jsonl);
+    }
+
+    #[test]
+    fn disabled_events_skip_session_start_and_end_but_keep_diag_session() {
+        let dir = tmp("no-events-session");
+        let core = Core::open(Config {
+            dir: dir.clone(),
+            app_id: "t".into(),
+            enable_event: false,
+            enable_diag: true,
+            ..Config::default()
+        })
+        .unwrap();
+        let session = core.start_session("diag-only");
+        let id = session.id().to_string();
+        core.diag(Level::Info, "diag-only", "kept", "{}").unwrap();
+        session.finish().unwrap();
+        core.flush().unwrap();
+
+        let page = core.query(&Query::default()).unwrap();
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.items[0].kind, Kind::Diag);
+        assert_eq!(page.items[0].session, id);
+        assert!(core.current_session().is_none());
+    }
+
+    #[test]
+    fn sync_io_error_is_labelled_io_error() {
+        let dir = tmp("sync-io-label");
+        let core = Core::open(Config {
+            dir: dir.clone(),
+            app_id: "t".into(),
+            ..Config::default()
+        })
+        .unwrap();
+        // Replace the log directory with a regular file so the lazy segment
+        // open fails with an I/O error on the first flush-sized write.
+        fs::remove_dir_all(&dir).unwrap();
+        fs::write(&dir, b"not a directory").unwrap();
+        let big = format!("{{\"pad\":\"{}\"}}", "x".repeat(40_000));
+        let result = core.event("sync.io", Phase::Info, "fail", &big);
+        assert!(result.is_err());
+        let health = core.health();
+        assert_eq!(health.failed_writes, 1);
+        assert_eq!(health.last_failure, "io_error");
+        let _ = fs::remove_file(&dir);
     }
 }

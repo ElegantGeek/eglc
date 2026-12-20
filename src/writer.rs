@@ -328,6 +328,9 @@ impl Writer {
 impl Drop for Writer {
     fn drop(&mut self) {
         let _ = self.flush_buffer();
+        if self.fsync == FsyncPolicy::Never {
+            return;
+        }
         if let Some(f) = self.file.as_mut() {
             let _ = f.sync_data();
         }

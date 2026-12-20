@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.15.1] - 2026-12-20
+
+EGLC 0.15.1：Review 修复——导出顺序、newest 分页稳定性、JSONL 单行保证与异步背压返回。
+
+### Fixed
+
+- `export` / `export_default` / `export_named` / `export_bundle` 现在遵守 `Query.order`：`NewestFirst` 按最新记录在前流式导出，`scope.txt` 的 `order` 与实际一致。
+- `NewestFirst` 分页游标改为追加位置 `rev:<seg>#<frame offset>`，按分段名 + 帧偏移严格递减；并发写入或 `write_record` 回放旧时间戳不再导致分页漏记录；兼容旧 `rev:<ts_ns>:<seq>` 游标。
+- `fields` 为合法 JSON 对象时在 `to_jsonl` / 导出中压缩为单行（对象字符串内的 `\n` 等转义保持原样），含缩进换行的 pretty JSON 不再破坏 JSONL 一条记录一行。
+- 异步写队列满时本次写入返回 `ErrorKind::WouldBlock`（原返回 `Ok` 但记录已丢弃），同时维持 `health().dropped` 与 `last_failure = "queue_full"` 计数。
+- 同步写入发生 I/O 错误时 `health().last_failure` 正确标为 `io_error`（原误标 `write_rejected`）。
+- `enable_event = false` 时 `start_session` / `Session::finish` / drop 不再写出 `session.start` / `session.end` 事件记录，但同线程 diag 仍带 session id。
+- `FsyncPolicy::Never` 在 `Writer` 析构时也遵守“不调用 fsync”，不再额外 `sync_data()`。
+
+### Changed
+
+- 版本号 0.15.0 → 0.15.1。
+- 文档同步（`docs/API.md`、`docs/ARCHITECTURE.md`、`docs/REVIEW.md`、`docs/ADOPT.md`、`README.md`、`meta/AGENTS.md`）：newest 游标格式、异步队列满返回错误、fields 单行化与 session 事件开关。
+- 新增回归测试：乱序时间戳下 newest 分页、newest 导出顺序、pretty fields JSONL 单行、禁用事件会话、同步 I/O 错误分类。
+
 ## [0.15.0] - 2026-12-20
 
 EGLC 0.15.0：SDK 化整理——纯 Rust 日志库（Rust SDK）的完整形态。对外只保留 Rust 接口，补齐 SDK 文档、示例、集成测试与 CI。

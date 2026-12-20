@@ -5,7 +5,7 @@ use std::fs::File;
 use std::io::{self, BufWriter, Write};
 use std::path::Path;
 
-use crate::query::{record_json, Matcher, Query};
+use crate::query::{record_json, Matcher, Order, Query, MAX_PAGE_LIMIT};
 use crate::reader::visit;
 
 /// Streams matches into `out_path` as JSONL. Returns the number of records.
@@ -26,29 +26,60 @@ pub fn export_new(dir: &Path, q: &Query, out_path: &Path) -> io::Result<u64> {
     stream(dir, q, file)
 }
 
+fn write_line<W: Write>(w: &mut W, rec: &crate::record::Record) -> io::Result<()> {
+    let mut line = String::with_capacity(200);
+    record_json(&mut line, rec);
+    writeln!(w, "{}", line)
+}
+
 fn stream(dir: &Path, q: &Query, file: File) -> io::Result<u64> {
     let mut w = BufWriter::with_capacity(64 * 1024, file);
-    let matcher = Matcher::new(q);
-    let mut count: u64 = 0;
-    let mut write_err: Option<io::Error> = None;
+    match q.order {
+        Order::OldestFirst => {
+            let matcher = Matcher::new(q);
+            let mut count: u64 = 0;
+            let mut write_err: Option<io::Error> = None;
 
-    visit(dir, None, |rec, _, _| {
-        if !matcher.matches(rec) {
-            return true;
-        }
-        let mut line = String::with_capacity(200);
-        record_json(&mut line, rec);
-        if let Err(e) = writeln!(w, "{}", line) {
-            write_err = Some(e);
-            return false;
-        }
-        count += 1;
-        true
-    })?;
+            visit(dir, None, |rec, _, _| {
+                if !matcher.matches(rec) {
+                    return true;
+                }
+                if let Err(e) = write_line(&mut w, rec) {
+                    write_err = Some(e);
+                    return false;
+                }
+                count += 1;
+                true
+            })?;
 
-    if let Some(e) = write_err {
-        return Err(e);
+            if let Some(e) = write_err {
+                return Err(e);
+            }
+            w.flush()?;
+            Ok(count)
+        }
+        Order::NewestFirst => {
+            let mut page_q = q.clone();
+            page_q.order = Order::NewestFirst;
+            page_q.cursor = None;
+            page_q.limit = MAX_PAGE_LIMIT;
+            let mut count: u64 = 0;
+            loop {
+                let page = crate::query::query(dir, &page_q)?;
+                for rec in &page.items {
+                    write_line(&mut w, rec)?;
+                    count += 1;
+                }
+                if !page.has_more {
+                    break;
+                }
+                match page.next_cursor {
+                    Some(cursor) => page_q.cursor = Some(cursor),
+                    None => break,
+                }
+            }
+            w.flush()?;
+            Ok(count)
+        }
     }
-    w.flush()?;
-    Ok(count)
 }

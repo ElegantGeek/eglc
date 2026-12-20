@@ -247,7 +247,7 @@ impl Sink {
                 let mut w = writer.lock().unwrap_or_else(|e| e.into_inner());
                 let result = w.write(record);
                 if result.is_err() {
-                    counters.reject(Failure::Rejected);
+                    counters.reject(Failure::Io);
                 }
                 result
             }
@@ -261,7 +261,10 @@ impl Sink {
                     Err(TrySendError::Full(_)) => {
                         async_sink.counters.dequeued();
                         async_sink.counters.drop_record(Failure::QueueFull);
-                        Ok(())
+                        Err(io::Error::new(
+                            io::ErrorKind::WouldBlock,
+                            "EGLC write queue is full",
+                        ))
                     }
                     Err(TrySendError::Disconnected(_)) => {
                         async_sink.counters.dequeued();

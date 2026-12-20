@@ -6,7 +6,7 @@
 2. 宿主日志目录是什么？EGLC 的 `Config.dir` 必须指向宿主自己的可写目录。
 3. 宿主的应用版本号写在哪个文件、哪个字段？
 4. 宿主是否需要诊断流、最低诊断级别和保留天数？是否需要 `max_total_bytes` 总预算？
-5. 宿主是否需要把写盘移出 UI 线程？需要时设置 `queue_capacity > 0`，并接受队列满时按 `health().dropped` 计数。
+5. 宿主是否需要把写盘移出 UI 线程？需要时设置 `queue_capacity > 0`；队列满时写入返回 `WouldBlock`，并按 `health().dropped` 计数，宿主需决定是否提示或重试。
 6. 宿主是否需要问题会话（`start_session`）和 support bundle（`export_bundle`）？
 7. 导出目录用默认 `<Config.dir>/exports`，还是宿主指定目录？
 8. 宿主是否要把日志接口接到自己的 MCP？需要时按 `docs/MCP.md` 用 `query` / `stats` / `export` / `Page::to_jsonl` 自行包装。

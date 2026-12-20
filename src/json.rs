@@ -319,9 +319,51 @@ pub fn looks_like_object(s: &str) -> bool {
     p.i == p.b.len()
 }
 
+/// Appends a validated JSON object as a compact single-line value: whitespace
+/// outside strings is removed, while string contents (including escaped
+/// newlines/quotes) are copied verbatim. Keeps JSONL one-record-per-line even
+/// when the host passed pretty-printed fields.
+pub fn push_object_single_line(out: &mut String, s: &str) {
+    let mut in_string = false;
+    let mut escaped = false;
+    for c in s.chars() {
+        if in_string {
+            out.push(c);
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '"' {
+                in_string = false;
+            }
+        } else {
+            match c {
+                '"' => {
+                    in_string = true;
+                    out.push(c);
+                }
+                ' ' | '\n' | '\r' | '\t' => {}
+                _ => out.push(c),
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::looks_like_object;
+    use super::{looks_like_object, push_object_single_line};
+
+    #[test]
+    fn object_single_line_compacts_only_outside_strings() {
+        let mut out = String::new();
+        push_object_single_line(
+            &mut out,
+            " {\n  \"a\": \"line\\nkeep\",\n  \"b\": [1, 2]\n} ",
+        );
+        assert_eq!(out, r#"{"a":"line\nkeep","b":[1,2]}"#);
+        assert!(!out.contains('\n'));
+        assert!(looks_like_object(&out));
+    }
 
     #[test]
     fn accepts_valid_objects() {
