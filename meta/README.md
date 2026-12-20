@@ -6,13 +6,12 @@
 
 ## 给 AI
 
-先读根目录 `index.json`，再读 `meta/AGENTS.md`，按 `ai.readOrder` 读完。
+先读 `meta/AGENTS.md`，按其中读序读完。
 
 ## 给宿主
 
-- 根索引：`index.json`
 - 载体：`rust-crate`
-- 能力表：`meta/EGLC.component.json`
+- 能力表：`meta/AGENTS.md`
 - Rust 入口：`Cargo.toml` / `src/lib.rs`
 - 最小示例：`examples/minimal/`
 - 身份：`meta/identity.json`
@@ -33,10 +32,6 @@
 ## 构建
 
 ```bash
-cargo build
-cargo test
+bash scripts/ci.sh
 cargo run --manifest-path examples/minimal/Cargo.toml
-egcs check .
-egcs deliver . --out dist --share-url <公开链接>
-egcs verify dist
 ```

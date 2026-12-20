@@ -1,7 +1,7 @@
 # EGLC · AI 接入入口
 
 **Elegant Geek Log Core（EGLC）** 是一个可嵌入宿主项目的 Rust 日志组件。
-先读根目录 `index.json`，再按本文件读序进资源。
+按本文件读序进资源。
 
 ## 读序
 
@@ -58,10 +58,10 @@
 
 ## 验收
 
-- `egcs check .` 为 0 FAIL。
+- `bash scripts/ci.sh` 全部通过：fmt、clippy `-D warnings`、默认与全特性测试、全部示例、`cargo doc`。
 - 组件根 `cargo fmt --all -- --check`、`cargo clippy --all-targets --all-features -- -D warnings`、`cargo test`、`cargo test --all-features`、`cargo doc --no-deps --all-features` 全部通过。
 - `cargo run --manifest-path examples/minimal/Cargo.toml` 能输出导出路径。
 - 外部宿主以 path dependency 跑 `cargo test`，覆盖 session、异步 flush、support bundle 与 panic 收尾。
-- `egcs deliver . --out dist --share-url <公开链接>` 生成四件；`egcs verify dist` 通过。
+- 按 `RELEASE.md`（默认 EGR 流程）打源码包并生成 `SHA256SUMS`，逐件校验通过。
 - 干净宿主项目只复制本组件目录，加 path dependency 后能编译并导出。
 - 按 `docs/ADOPT.md` 的必问项，AI 能问全宿主名、日志目录与版本。

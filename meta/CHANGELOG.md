@@ -43,7 +43,7 @@ EGLC 0.15.0：SDK 化整理——纯 Rust 日志库（Rust SDK）的完整形态
 - 同秒并发导出（`export_named` / `export_default` / `export_bundle`）改为原子占名：`create_new` / `create_dir` 失败于 `AlreadyExists` 时顺延后缀，不再出现两个调用方拿到同一路径、后写覆盖先写。
 - `max_age_days` 设为“永久”类大值（> 约 20776 天）时，prune 的毫秒减法改为饱和：debug 构建不再 panic，release 构建不再把 cutoff 回绕成极大值而删光历史分段。
 - 分页上限统一为 10000（原 MCP `triage` 的窗口限制不再存在）。
-- `meta/EGLC.component.json` 的 `delivery.bundleName` 对齐 `EG-eglc-bundle-v0.15.0.zip`。
+- 交付包名对齐 `EG-eglc-bundle-v0.15.0.zip`。
 - 最小示例 `examples/minimal` 的 `version` 字段改为 `CARGO_PKG_VERSION`，不再写死 0.11.0。
 - 消除 `cargo clippy --all-targets --all-features` 的全部 warning（`needless_borrow`、残留的 `mcp` cfg）。
 
@@ -51,7 +51,7 @@ EGLC 0.15.0：SDK 化整理——纯 Rust 日志库（Rust SDK）的完整形态
 
 - 内置 MCP 服务端：`src/mcp.rs`、`src/bin/eglc-mcp.rs`、`mcp` feature 与 `eglc-mcp` 二进制。EGLC 只提供 Rust 接口，MCP 由宿主自行对接（映射建议见 `docs/MCP.md`）。
 - Web Demo `demo.html` 及 demo 审计文件；`docs/PLATFORMS.md`、`platforms/android/` 平台适配层。EGLC 定位为纯 Rust 日志库。
-- README / docs / `index.json` / `meta/EGLC.component.json` / `meta/AGENTS.md` 中对应的 demo、platforms、内置 MCP 条目与交付件描述（交付件由五件调整为四件：bundle、CHANGELOG、GUIDE、SHA256SUMS）。
+- README / docs / `meta/AGENTS.md` 中对应的 demo、platforms、内置 MCP 条目与交付件描述（交付件由五件调整为四件：bundle、CHANGELOG、GUIDE、SHA256SUMS）。
 
 ## [0.14.4] - 2026-12-09
 
@@ -141,8 +141,7 @@ Web Demo 的 MCP 改成一段话：一键复制，直接发给 AI。
 - `docs/MCP.md`、`README.md`、`docs/ADOPT.md`、`meta/AGENTS.md` 统一为“接口是本体、MCP 是通道”：已有 MCP 客户端直接接 `triage` / `query_logs` / `sessions` / `stats` / `export_logs`。
 - `docs/MCP.md` 新增接口 / 通道 / 实现分层表：新增传输只需把请求交给 `eglc::mcp::handle`，工具逻辑不复制。
 - 去重：`mcp` 复用 `unique_export_path`、`Level::label()`、`reader::segment_bytes`；`last_minutes` 解析、字符截断、读失败映射各收敛为一处。
-- 交付五件口径对齐 EGR-4.0：`demo` / `bundle` / `CHANGELOG` / `GUIDE` / `SHA256SUMS`。
-- 规范字段对齐：`index.json` 与组件清单写 `spec: EGR-2.0`、`deliverySpec: EGR-4.0`。
+- 交付口径对齐 EGR-4.0：`demo` / `bundle` / `CHANGELOG` / `GUIDE` / `SHA256SUMS`。
 - 无 API、无导出格式、无目录布局变更。
 
 ## [0.11.0] - 2026-12-03
@@ -205,16 +204,16 @@ Web Demo 的 MCP 改成一段话：一键复制，直接发给 AI。
 
 ## [0.9.1] - 2026-11-29
 
-按 EGCS 3.0.2 重新发版：交付器在写 `SHARE` 前校验公开链接可达。
+按旧发布流程重新发版：发布检查在写 `SHARE` 前校验公开链接可达。
 
 ### Changed
 
-- 版本升至 `0.9.1`；五件交付在 EGCS 3.0.2 下重跑。
+- 版本升至 `0.9.1`；五件交付在旧发布流程下重跑。
 - `SHARE` 的 `public.shareUrl` 以真实可访问的 123Pan 分享页作为前置条件。
 
 ## [0.9.0] - 2026-11-29
 
-按 EGCS-3.0 交付五件：demo、bundle、CHANGELOG、SHA256SUMS 与 SHARE。
+按旧发布流程交付五件：demo、bundle、CHANGELOG、SHA256SUMS 与 SHARE。
 
 ### Added
 
@@ -229,7 +228,7 @@ Web Demo 的 MCP 改成一段话：一键复制，直接发给 AI。
 
 ## [0.8.0] - 2026-11-29
 
-按 EGCS-2.0 升级为 Rust 组件 + 单文件 Web 演示的两件交付。
+按旧发布规范升级为 Rust 组件 + 单文件 Web 演示的两件交付。
 
 ### Added
 
@@ -239,13 +238,13 @@ Web Demo 的 MCP 改成一段话：一键复制，直接发给 AI。
 
 ### Changed
 
-- 规范级升到 `EGCS-2.0`；组件只保留 Rust crate 载体。
+- 交付规范升级；组件只保留 Rust crate 载体。
 - 交付命名改为 `<STEM>-bundle.zip` + `<STEM>-demo.html`。
 - 版本源保持 `Cargo.toml`，版本升到 `0.8.0`。
 
 ## [0.7.0] - 2026-11-28
 
-按 EGCS-1.4 重构为单组件 Rust crate：根 `Cargo.toml` + `src/lib.rs`，发布包只交付组件源码。
+按旧发布规范重构为单组件 Rust crate：根 `Cargo.toml` + `src/lib.rs`，发布包只交付组件源码。
 
 ### Added
 

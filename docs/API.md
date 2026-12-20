@@ -1,7 +1,6 @@
 # EGLC API
 
-> 每个 `capabilities[].entry` 都必须出现在本文件；`egcs check` 用 C-06 核对。
-> 本文件描述 `eglc` 0.15.1 的全部公开符号。所有可能失败的调用返回 `std::io::Result`。
+> 本文件是 `eglc` 0.15.1 的公开 API 参考。所有可能失败的调用返回 `std::io::Result`。
 
 ## 快速导览
 
