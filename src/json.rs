@@ -304,24 +304,6 @@ fn decode_string(raw: &[u8]) -> Option<String> {
     Some(out)
 }
 
-/// Decodes one top-level string value (`"text"`).
-#[cfg(feature = "mcp")]
-pub(crate) fn value_string(raw: &str) -> Option<String> {
-    decode_string(raw.trim().as_bytes())
-}
-
-/// Parses one unsigned integer value.
-#[cfg(feature = "mcp")]
-pub(crate) fn value_u64(raw: &str) -> Option<u64> {
-    raw.trim().parse().ok()
-}
-
-/// Parses one signed integer value (negative UTC offsets, for example).
-#[cfg(feature = "mcp")]
-pub(crate) fn value_i64(raw: &str) -> Option<i64> {
-    raw.trim().parse().ok()
-}
-
 /// Full object-level JSON syntax check. It rejects trailing commas, bad
 /// numbers, unterminated strings and other grammar errors while allowing any
 /// valid nested object/array value.

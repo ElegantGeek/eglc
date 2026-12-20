@@ -31,12 +31,6 @@
       "entry": "examples/minimal/Cargo.toml"
     },
     {
-      "id": "demo",
-      "path": "demo.html",
-      "summary": "单文件 Web 演示",
-      "entry": "demo.html"
-    },
-    {
       "id": "schema",
       "path": "schema/eglc-log.schema.json",
       "summary": "JSONL 记录 Schema",

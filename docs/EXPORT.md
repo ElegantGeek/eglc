@@ -1,6 +1,6 @@
 # 导出文件命名与格式（通用规则）
 
-这条规则对所有宿主、所有绑定一致：Android/JNI、Rust、Web/WASM 或以后新增的平台，都调用同一个命名函数，不各自拼字符串。
+这条规则对所有宿主一致：无论宿主是什么形态，都调用同一个命名函数 `export_file_name`，不各自拼字符串。
 
 ## 日志文件
 
@@ -42,23 +42,6 @@ let name = export_file_name("MyApp", eglc::now_ns(), 480);
 
 support bundle 的日志正文固定叫 `logs.jsonl`；它是 JSON Lines，不是 TXT。宿主如果要压缩，压缩的是整个 support 目录，不是把 `.jsonl` 改名成 `.txt`。
 
-## 宿主 UI：导出即分享
+## 宿主拿到文件之后
 
-导出的产物是一个 `.jsonl` 文件，宿主 UI 不要在应用内再造“导出位置”页。标准做法：落盘后立刻把文件交给系统分享菜单，用户在菜单里选微信、QQ、文件管理器或邮件。
-
-Android 侧用 `FileProvider` 把 `<Config.dir>/exports` 暴露成 `content://`，再发 `ACTION_SEND`：
-
-```kotlin
-val file = File(exportDir, name)
-val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-val send = Intent(Intent.ACTION_SEND).apply {
-    type = "application/x-ndjson"
-    putExtra(Intent.EXTRA_STREAM, uri)
-    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-}
-context.startActivity(Intent.createChooser(send, "分享日志"))
-```
-
-`AndroidManifest.xml` 里的 provider 与 `res/xml/file_paths.xml` 按宿主自己的目录结构声明；组件只保证文件已经写好、路径可用。
-
-Web 侧等价做法是 `navigator.share({ files: [file] })`；浏览器不支持文件分享时回落到下载。
+导出的产物是一个 `.jsonl` 文件，`export_default` / `export_named` 返回 `(path, count)`。EGLC 不提供 UI，也不依赖任何平台 API：宿主拿到路径后自行决定展示、分享、上传或复制文本。

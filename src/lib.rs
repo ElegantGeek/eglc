@@ -36,8 +36,6 @@ mod export_name;
 mod format;
 mod index;
 mod json;
-#[cfg(feature = "mcp")]
-pub mod mcp;
 pub mod privacy;
 mod query;
 mod reader;
@@ -50,7 +48,7 @@ pub use export::export;
 pub use export_name::{export_file_name, sanitize_project};
 pub use privacy::filter_fields;
 pub use query::{query, Order, Page, Query};
-pub use reader::Stats;
+pub use reader::{collect_stats, Stats};
 pub use record::{Kind, Level, Phase, Record};
 use sink::{Counters, Sink};
 pub use writer::FsyncPolicy;
@@ -1618,6 +1616,27 @@ mod tests {
             !scope.contains("visible"),
             "scope must not leak record contents"
         );
+    }
+
+    #[test]
+    fn page_jsonl_matches_export_file() {
+        let dir = tmp("jsonl");
+        let core = Core::open(Config {
+            dir: dir.clone(),
+            app_id: "t".into(),
+            ..Config::default()
+        })
+        .unwrap();
+        core.event("a.one", Phase::Start, "first", r#"{"n":1}"#).unwrap();
+        core.event("a.two", Phase::End, "second", "{}").unwrap();
+        let page = core.query(&Query::default()).unwrap();
+        let jsonl = page.to_jsonl();
+        assert_eq!(jsonl.lines().count(), 2);
+        let first = page.items[0].to_json_line();
+        assert_eq!(jsonl.lines().next().unwrap(), first);
+        let (path, count) = core.export_default(&Query::default(), "MyApp").unwrap();
+        assert_eq!(count, 2);
+        assert_eq!(fs::read_to_string(path).unwrap(), jsonl);
     }
 
     #[test]

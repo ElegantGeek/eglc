@@ -170,12 +170,6 @@ pub struct Stats {
     pub newest_ns: u64,
 }
 
-/// Sum of segment file sizes. Cheap: it stats files and parses no frames.
-#[cfg(feature = "mcp")]
-pub fn segment_bytes(dir: &Path) -> io::Result<u64> {
-    Ok(sum_bytes(&list_segments(dir)?))
-}
-
 fn sum_bytes(segs: &[SegmentInfo]) -> u64 {
     segs.iter()
         .filter_map(|s| fs::metadata(&s.path).ok())

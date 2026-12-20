@@ -6,7 +6,7 @@
   "projectType": "single",
   "kind": "rust-crate",
   "language": "rust",
-  "summary": "Embeds audit events and diagnostics into host Rust projects; provides framed storage, query, stats and JSONL export.",
+  "summary": "Pure Rust logging library for host projects: audit events and diagnostics, framed storage, query, stats and JSONL export. No built-in MCP server, demo or platform adapters.",
   "capabilities": [
     {
       "id": "open",
@@ -47,46 +47,6 @@
       "id": "clear",
       "summary": "按时间边界删除分段，0 表示清空全部",
       "entry": "eglc::Core::clear"
-    },
-    {
-      "id": "mcp",
-      "summary": "可选 mcp feature：五个只读日志接口（triage / query_logs / sessions / stats / share_logs）；MCP 只是承载通道，已有 MCP 直接对接接口；`token` 只给一个字符串，`connect` 输出一键接入物",
-      "entry": "eglc::mcp::serve_stdio"
-    }
-  ],
-  "platforms": [
-    {
-      "id": "android",
-      "status": "supported"
-    },
-    {
-      "id": "ios",
-      "status": "source-only",
-      "reason": "Rust 组件源码可用；iOS 宿主的接入与演示列入后续迭代。"
-    },
-    {
-      "id": "harmony",
-      "status": "source-only",
-      "reason": "Rust 组件源码可用；HarmonyOS 宿主的接入与演示列入后续迭代。"
-    },
-    {
-      "id": "web",
-      "status": "supported"
-    },
-    {
-      "id": "windows",
-      "status": "source-only",
-      "reason": "Rust 组件源码可用；Windows 宿主的适配与演示列入后续迭代。"
-    },
-    {
-      "id": "macos",
-      "status": "source-only",
-      "reason": "Rust 组件源码可用；macOS 宿主的适配与演示列入后续迭代。"
-    },
-    {
-      "id": "linux",
-      "status": "source-only",
-      "reason": "Rust 组件源码可用；Linux 宿主的适配与演示列入后续迭代。"
     }
   ],
   "ai": {
@@ -100,14 +60,12 @@
       "docs/MCP.md",
       "docs/EXPORT.md",
       "docs/REVIEW.md",
-      "docs/PLATFORMS.md",
       "docs/EVENT_SCHEMA.md",
       "docs/FORMAT.md",
       "schema/eglc-log.schema.json",
       "Cargo.toml",
       "src/lib.rs",
-      "examples/minimal",
-      "demo.html"
+      "examples/minimal"
     ],
     "apiDoc": "docs/API.md",
     "adopt": "docs/ADOPT.md",
@@ -135,8 +93,6 @@
       "eglc::Core::stats",
       "eglc::Core::clear",
       "eglc::export_file_name",
-      "eglc::mcp::serve_stdio",
-      "eglc::mcp::Options",
       "eglc::Query",
       "eglc::Level",
       "eglc::Phase",
@@ -145,19 +101,17 @@
       "eglc::Health",
       "eglc::Session",
       "eglc::SupportBundle",
-      "eglc::filter_fields"
+      "eglc::filter_fields",
+      "eglc::query",
+      "eglc::export",
+      "eglc::collect_stats",
+      "eglc::Record::to_json_line",
+      "eglc::Page::to_jsonl"
     ]
   },
   "delivery": {
     "bundle": "zip",
     "bundleName": "EG-eglc-bundle-v0.14.4.zip",
-    "demo": {
-      "mode": "web",
-      "platform": "web",
-      "entry": "demo.html",
-      "format": "single-html",
-      "name": "EG-eglc-demo-v0.14.4.html"
-    },
     "sourceExcludes": [
       ".git",
       "target",

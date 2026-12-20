@@ -10,23 +10,20 @@
 3. `meta/README.md`
 4. `docs/API.md`
 5. `docs/ADOPT.md`
-6. `docs/MCP.md`
-7. `docs/PLATFORMS.md`
-7.1 `platforms/android/`（Android 分享适配）
-8. `docs/EVENT_SCHEMA.md`
-9. `docs/FORMAT.md`
-10. `schema/eglc-log.schema.json`
-11. `Cargo.toml`
-12. `src/lib.rs`
-13. `examples/minimal/`
-14. `demo.html`
+6. `docs/MCP.md`（宿主自行对接 MCP 的建议映射）
+7. `docs/EVENT_SCHEMA.md`
+8. `docs/FORMAT.md`
+9. `schema/eglc-log.schema.json`
+10. `Cargo.toml`
+11. `src/lib.rs`
+12. `examples/minimal/`
 
 ## 职责
 
-- 载体：`rust-crate`；根 `Cargo.toml` + `src/lib.rs`，Web 演示为单文件 `demo.html`。
+- 载体：`rust-crate`；根 `Cargo.toml` + `src/lib.rs`，只提供 Rust 库接口。
 - 提供：审计事件与诊断日志的写入、分段存储、查询、统计与 JSONL 导出。
-- 交给宿主：`Config.dir`、`app_id`、进程标签、保留策略与导出目录由宿主决定；App 生命周期由宿主管理。
-- 平台：Android 与 Web 当前 supported；其余平台按 `docs/PLATFORMS.md` 列 source-only，后续迭代。
+- 交给宿主：`Config.dir`、`app_id`、进程标签、保留策略与导出目录由宿主决定；App 生命周期、界面、分享方式由宿主管理。
+- 不提供：MCP 服务端/二进制、Web Demo、平台适配层；宿主需要 MCP 时自己把 Rust 接口包成 MCP 工具（见 `docs/MCP.md`）。
 
 ## 能力
 
@@ -40,7 +37,6 @@
 | export | `eglc::Core::export_default` | 按宿主项目名导出 JSONL；`export_bundle` 生成 support 目录 |
 | stats | `eglc::Core::stats` | 记录数、分段、丢弃数；`health` 给出队列与写失败 |
 | clear | `eglc::Core::clear` | 按时间清理分段 |
-| mcp | `eglc::mcp::serve_stdio` | 五个只读日志接口的 MCP 承载，默认不编译；已有 MCP 直接接接口 |
 
 ## 铁律
 
@@ -55,9 +51,9 @@
 - 帧格式为 v2，session 存在 payload 第四段；读取器兼容 v1。不要绕过 `Writer` 直接写 `.lgc`。
 - 字段白名单用 `eglc::privacy::filter_fields`；错误诊断用 `Core::diag_error`，不要写错误消息。
 - `Cargo.toml` 是版本源；改版本时同步 `meta/VERSION` 与 `meta/CHANGELOG.md`。
-- MCP 是可选 feature：`mcp` 只增加只读服务端，不改变核心 API、导出格式与目录布局；宿主不需要就不启用。
+- 不内置 MCP：对接 MCP 由宿主自行完成，核心只提供 `query` / `stats` / `export` / `Record::to_json_line` / `Page::to_jsonl` 等接口（映射见 `docs/MCP.md`）。
 - 品牌名 `EGLC` 与图标用于仓库展示；导出文件名使用宿主项目名。
-- 交付五件：`demo`、`bundle`、`CHANGELOG`、`GUIDE`、`SHA256SUMS`；`GUIDE` 是 EGM / EGH 的唯一机器入口。
+- 交付四件：`bundle`、`CHANGELOG`、`GUIDE`、`SHA256SUMS`；`GUIDE` 是 EGM / EGH 的唯一机器入口。
 
 ## 验收
 
@@ -65,7 +61,6 @@
 - 组件根 `cargo build` 与 `cargo test` 通过。
 - `cargo run --manifest-path examples/minimal/Cargo.toml` 能输出导出路径。
 - 外部宿主以 path dependency 跑 `cargo test`，覆盖 session、异步 flush、support bundle 与 panic 收尾。
-- `demo.html` 可离线打开，含记录、查询、统计与 JSONL 导出交互。
-- `egcs deliver . --out dist --share-url <公开链接>` 生成五件；`egcs verify dist` 通过。
+- `egcs deliver . --out dist --share-url <公开链接>` 生成四件；`egcs verify dist` 通过。
 - 干净宿主项目只复制本组件目录，加 path dependency 后能编译并导出。
-- 按 `docs/ADOPT.md` 的必问项，AI 能问全宿主名、日志目录、版本与平台。
+- 按 `docs/ADOPT.md` 的必问项，AI 能问全宿主名、日志目录与版本。

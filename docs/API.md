@@ -26,8 +26,9 @@
 | `eglc::Core::set_min_diag_level` | 运行期调整诊断门槛 |
 | `eglc::Core::install_panic_hook` | 由宿主显式安装进程 panic 捕获 |
 | `eglc::export_file_name` | 生成 `<项目名>-<YYYYMMDD>-<HHMMSS>.jsonl` 标准 JSON 日志文件名 |
-| `eglc::mcp::serve_stdio` | feature `mcp`：stdio MCP 服务，只读访问日志目录；未启用时不编译 |
-| `eglc::mcp::handle` | 处理单条 JSON-RPC 消息，供自定义传输层复用 |
+| `eglc::query` | 只读入口：`eglc::query(dir, &q)` 直接读目录，不打开 Writer（供外部只读进程 / 自建 MCP 进程使用） |
+| `eglc::export` | 只读入口：`eglc::export(dir, &q, out_path)` 流式导出 JSONL |
+| `eglc::collect_stats` | 只读入口：`eglc::collect_stats(dir, dropped)` 统计记录数、字节、分段与时间范围 |
 
 ## 类型
 
@@ -36,17 +37,16 @@
 | `eglc::Config` | 宿主配置：目录、app_id、app_version、进程标签、轮转、`max_total_bytes` 总预算、`queue_capacity` 写入队列、fsync、级别开关、时区 |
 | `eglc::Core` | 可 Clone 的核心句柄；同一进程共享写入器与序号 |
 | `eglc::Query` | 流、级别、时间、action 前缀、关键字、`session`、游标、排序与 limit |
-| `eglc::Page` | `items` + `next_cursor` + `has_more`，可用 `to_json()` 输出 |
+| `eglc::Page` | `items` + `next_cursor` + `has_more`；`to_json()` 输出页 JSON，`to_jsonl()` 输出与导出相同的 JSONL 文本 |
 | `eglc::Level` | `trace` / `debug` / `info` / `warn` / `error` / `fatal` |
 | `eglc::Phase` | `start` / `end` / `fail` / `info` / `none` |
 | `eglc::Kind` | `Event` 审计流 / `Diag` 诊断流 |
-| `eglc::Record` | 单条记录模型，含 `session`，导出时编码为 JSONL |
+| `eglc::Record` | 单条记录模型，含 `session`；`Record::to_json_line()` 输出与 JSONL 导出相同的单行 JSON |
 | `eglc::Health` | 异步写入健康计数；`last_failure` 是稳定字符串 |
 | `eglc::SupportBundle` | `export_bundle` 返回的目录与文件路径 |
 | `eglc::Session` | 线程绑定会话守卫；`finish()` 返回写入结果 |
 | `eglc::error_reason` | `io::ErrorKind` 到稳定错误分类的映射 |
 | `eglc::Op` | `begin` 返回的守卫；`finish` / `fail` / drop 都会收尾 |
-| `eglc::mcp::Options` | MCP 服务配置：`dir` 指向宿主的 EGLC 目录 |
 
 ## 最小调用
 

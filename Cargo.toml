@@ -14,12 +14,6 @@ path = "src/lib.rs"
 [features]
 default = []
 log-bridge = ["dep:log"]
-mcp = []
-
-[[bin]]
-name = "eglc-mcp"
-path = "src/bin/eglc-mcp.rs"
-required-features = ["mcp"]
 
 [dependencies]
 log = { version = "0.4", optional = true, default-features = false, features = ["std"] }

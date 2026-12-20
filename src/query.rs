@@ -89,6 +89,17 @@ impl Page {
         s.push('}');
         s
     }
+
+    /// The page as JSON Lines: one `Record::to_json_line()` per line, trailing
+    /// newline included, same encoding as the JSONL export file.
+    pub fn to_jsonl(&self) -> String {
+        let mut s = String::with_capacity(self.items.len() * 192);
+        for r in &self.items {
+            record_json(&mut s, r);
+            s.push('\n');
+        }
+        s
+    }
 }
 
 pub(crate) fn record_json(s: &mut String, r: &Record) {

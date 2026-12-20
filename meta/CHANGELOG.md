@@ -12,6 +12,17 @@
 - 最小示例 `examples/minimal` 的 `version` 字段改为 `CARGO_PKG_VERSION`，不再写死 0.11.0。
 - 消除 `cargo clippy --all-targets --all-features` 唯一一条 warning（`needless_borrow`）。
 
+### Added
+
+- `Record::to_json_line()`、`Page::to_jsonl()`：与 JSONL 导出完全相同的单行/整页文本编码，方便宿主自己做“复制日志”或自建 MCP 工具。
+- 公开只读入口：`eglc::query`、`eglc::export`、`eglc::collect_stats`，外部只读进程不必 `Core::open`（不会触发 Writer 与 retention）。
+
+### Removed
+
+- 内置 MCP 服务端：`src/mcp.rs`、`src/bin/eglc-mcp.rs`、`mcp` feature 与 `eglc-mcp` 二进制。EGLC 只提供 Rust 接口，MCP 由宿主自行对接（映射建议见 `docs/MCP.md`）。
+- Web Demo `demo.html` 及 demo 审计文件；`docs/PLATFORMS.md`、`platforms/android/` 平台适配层。EGLC 定位为纯 Rust 日志库。
+- README / docs / `index.json` / `meta/EGLC.component.json` / `meta/AGENTS.md` 中对应的 demo、platforms、内置 MCP 条目与交付件描述（交付件由五件调整为四件：bundle、CHANGELOG、GUIDE、SHA256SUMS）。
+
 ## [0.14.4] - 2026-12-09
 
 Android 平台适配：导出后直接弹系统分享菜单。

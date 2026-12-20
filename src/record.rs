@@ -178,4 +178,13 @@ impl Record {
             session: String::new(),
         }
     }
+
+    /// The record as one JSON object (no trailing newline), byte-for-byte the
+    /// same encoding JSONL export writes. Useful when a host renders records
+    /// itself (log viewer, "copy logs" button, its own MCP tool).
+    pub fn to_json_line(&self) -> String {
+        let mut s = String::with_capacity(200);
+        crate::query::record_json(&mut s, self);
+        s
+    }
 }
