@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- 同秒并发导出（`export_named` / `export_default` / `export_bundle`，以及 MCP `share_logs mode=file`）改为原子占名：`create_new` / `create_dir` 失败于 `AlreadyExists` 时顺延后缀，不再出现两个调用方拿到同一路径、后写覆盖先写。
+- `max_age_days` 设为“永久”类大值（> 约 20776 天）时，prune 的毫秒减法改为饱和：debug 构建不再 panic，release 构建不再把 cutoff 回绕成极大值而删光历史分段。
+- MCP `triage` 的 `window` 上限与 `query` 内部页上限统一为 10000，`window` 6000–10000 不再静默只扫 5000 条。
+- MCP `share_logs` 支持 `cursor` 续读：`_meta.next_cursor` 可传回同一工具；被字符预算截断的页给出“最后一条已返回记录之后”的准确游标，不再跳过未返回记录。
+- `meta/EGLC.component.json` 的 `delivery.bundleName` / `delivery.demo.name` 对齐 `EG-eglc-*` 产物命名。
+- 最小示例 `examples/minimal` 的 `version` 字段改为 `CARGO_PKG_VERSION`，不再写死 0.11.0。
+- 消除 `cargo clippy --all-targets --all-features` 唯一一条 warning（`needless_borrow`）。
+
 ## [0.14.4] - 2026-12-09
 
 Android 平台适配：导出后直接弹系统分享菜单。

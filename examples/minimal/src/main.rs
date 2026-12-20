@@ -14,7 +14,7 @@ fn main() -> std::io::Result<()> {
         "app.start",
         Phase::Start,
         "cold start",
-        r#"{"version":"0.11.0"}"#,
+        &format!(r#"{{"version":"{}"}}"#, env!("CARGO_PKG_VERSION")),
     )?;
     core.flush()?;
 

@@ -150,13 +150,13 @@
   },
   "delivery": {
     "bundle": "zip",
-    "bundleName": "EGLC-Elegant-Geek-Log-Core-v0.14.4-bundle.zip",
+    "bundleName": "EG-eglc-bundle-v0.14.4.zip",
     "demo": {
       "mode": "web",
       "platform": "web",
       "entry": "demo.html",
       "format": "single-html",
-      "name": "EGLC-Elegant-Geek-Log-Core-v0.14.4-demo.html"
+      "name": "EG-eglc-demo-v0.14.4.html"
     },
     "sourceExcludes": [
       ".git",

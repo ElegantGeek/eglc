@@ -202,6 +202,9 @@ impl<'a> Matcher<'a> {
     }
 }
 
+/// Hard cap on records decoded for one page. MCP `triage` scans up to 10000.
+pub(crate) const MAX_PAGE_LIMIT: usize = 10_000;
+
 pub fn query(dir: &Path, q: &Query) -> std::io::Result<Page> {
     match q.order {
         Order::OldestFirst => query_oldest(dir, q),
@@ -210,7 +213,7 @@ pub fn query(dir: &Path, q: &Query) -> std::io::Result<Page> {
 }
 
 fn query_oldest(dir: &Path, q: &Query) -> std::io::Result<Page> {
-    let limit = q.limit.clamp(1, 5000);
+    let limit = q.limit.clamp(1, MAX_PAGE_LIMIT);
     let matcher = Matcher::new(q);
     let mut items: Vec<Record> = Vec::with_capacity(limit);
     let mut last_cursor: Option<String> = None;
@@ -247,7 +250,7 @@ fn parse_rev_cursor(c: &str) -> Option<(u64, u64)> {
 /// backwards, and only decode the block(s) needed to fill one page. A missing
 /// or corrupt index degrades to one block per segment, which is still correct.
 fn query_newest(dir: &Path, q: &Query) -> std::io::Result<Page> {
-    let limit = q.limit.clamp(1, 5000);
+    let limit = q.limit.clamp(1, MAX_PAGE_LIMIT);
     let matcher = Matcher::new(q);
     let bound = q.cursor.as_deref().and_then(parse_rev_cursor);
     let mut items: Vec<Record> = Vec::with_capacity(limit + 1);

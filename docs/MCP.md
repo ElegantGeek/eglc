@@ -103,7 +103,7 @@ eglc-mcp connect --dir /path/to/logs --client json
 ## 边界
 
 - 只读：服务不打开 Writer，不写索引，不执行 retention，因此可以和宿主进程同时访问同一目录。
-- `share_logs` 默认不写任何文件，记录以 JSONL 文本返回（单次上限 40000 字符，超出置 `truncated` 并给游标）；`mode=file` 才写 `<dir>/exports/`，文件名由 `host` 经 `export_file_name` 清洗，不接受任意路径。
+- `share_logs` 默认不写任何文件，记录以 JSONL 文本返回（单次上限 40000 字符，超出置 `truncated` 并给 `_meta.next_cursor`；把 `cursor` 传回 `share_logs` 即可从下一行续读）；`mode=file` 才写 `<dir>/exports/`，文件名由 `host` 经 `export_file_name` 清洗，不接受任意路径。
 - 拿不到进程内 `health`（队列深度、丢弃计数、写失败），那是 `Core` 的内存状态。外部读者只能看到已落盘记录。
 - 单条 `message` 截断到 1024 字符、`fields` 截断到 512 字符；`triage` 里进一步压到 300 / 200。截断处会标注 `...(+N chars)`。
 - 默认每页 30 条，最多 200 条；`stats` 会扫全量记录。

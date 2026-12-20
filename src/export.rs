@@ -12,6 +12,21 @@ use crate::reader::visit;
 /// The file is created/truncated; parent directories must already exist.
 pub fn export(dir: &Path, q: &Query, out_path: &Path) -> io::Result<u64> {
     let file = File::create(out_path)?;
+    stream(dir, q, file)
+}
+
+/// Like `export`, but claims `out_path` atomically: an existing file yields
+/// `ErrorKind::AlreadyExists` instead of being truncated, so same-second
+/// callers racing for a name never overwrite each other.
+pub fn export_new(dir: &Path, q: &Query, out_path: &Path) -> io::Result<u64> {
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(out_path)?;
+    stream(dir, q, file)
+}
+
+fn stream(dir: &Path, q: &Query, file: File) -> io::Result<u64> {
     let mut w = BufWriter::with_capacity(64 * 1024, file);
     let matcher = Matcher::new(q);
     let mut count: u64 = 0;

@@ -12,12 +12,12 @@ use std::fs;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 
-use crate::export::export as export_jsonl;
+use crate::export::export_new as export_jsonl_new;
 use crate::format::format_iso;
 use crate::json::{escape_into, object_entries, value_i64, value_string, value_u64};
 use crate::query::{query as run_query, Order, Page, Query};
 use crate::reader::{collect_stats, list_segments, segment_bytes};
-use crate::unique_export_path;
+use crate::export_candidate;
 use crate::{Kind, Level, Phase, Record};
 
 /// Newest protocol revision this server implements.
@@ -674,7 +674,6 @@ fn share_inline(opts: &Options, a: &Args) -> Result<String, ToolError> {
     if a.string("order").is_none() {
         q.order = Order::OldestFirst;
     }
-    q.cursor = None;
     let page = run_query(&opts.dir, &q).map_err(read_failed)?;
 
     let mut body = String::new();
@@ -692,9 +691,21 @@ fn share_inline(opts: &Options, a: &Args) -> Result<String, ToolError> {
         body.push_str(&line);
         emitted += 1;
     }
-    let truncated = emitted < page.items.len() || page.has_more;
-    let cursor = if page.has_more {
-        page.next_cursor.as_deref().map(quoted)
+    // The char budget can stop inside the page. The page cursor points past
+    // the whole page, so using it would skip the records that did not fit;
+    // re-page by the emitted count to get the cursor right after the last
+    // line actually returned.
+    let (has_more, next_cursor) = if emitted == page.items.len() {
+        (page.has_more, page.next_cursor.clone())
+    } else {
+        let mut rest = q.clone();
+        rest.limit = emitted.max(1);
+        let p = run_query(&opts.dir, &rest).map_err(read_failed)?;
+        (p.has_more, p.next_cursor)
+    };
+    let truncated = emitted < page.items.len() || has_more;
+    let cursor = if has_more {
+        next_cursor.as_deref().map(quoted)
     } else {
         None
     };
@@ -719,9 +730,15 @@ fn export_file(opts: &Options, args: &Args) -> Result<String, ToolError> {
     let host = args.string("host").unwrap_or_else(|| "eglc".to_string());
     let tz = args.i64("tz_offset_min").unwrap_or(0).clamp(-1440, 1440) as i32;
     let base = crate::export_file_name(&host, crate::now_ns(), tz);
-    let path = unique_export_path(&exports, &base);
-    let records = export_jsonl(&opts.dir, &q, &path)
-        .map_err(|e| ToolError::Tool(format!("export failed: {e}")))?;
+    let mut n = 1u64;
+    let (path, records) = loop {
+        let candidate = export_candidate(&exports, &base, n);
+        match export_jsonl_new(&opts.dir, &q, &candidate) {
+            Ok(records) => break (candidate, records),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => n += 1,
+            Err(e) => return Err(ToolError::Tool(format!("export failed: {e}"))),
+        }
+    };
     let bytes = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
     Ok(format!(
         "{{\"mode\":\"file\",\"path\":{},\"records\":{records},\"bytes\":{bytes}}}",
@@ -810,7 +827,7 @@ const TOOLS: &str = concat!(
     r#"{"name":"query_logs","description":"Query records with EGLC native filters and a stable cursor. Returns JSON: items, count, has_more, next_cursor. Messages are capped at 1024 chars, fields at 512.","inputSchema":{"type":"object","properties":{"kind":{"type":"string","enum":["event","diag"],"description":"event = audit stream, diag = diagnostics."},"min_level":{"type":"string","enum":["trace","debug","info","warn","error","fatal"]},"max_level":{"type":"string","enum":["trace","debug","info","warn","error","fatal"]},"last_minutes":{"type":"integer","minimum":0,"description":"Shortcut for from_ns = now - N minutes."},"from_ns":{"type":"integer","description":"Inclusive lower bound, unix nanoseconds."},"to_ns":{"type":"integer","description":"Inclusive upper bound, unix nanoseconds."},"action_prefix":{"type":"string","description":"Case-sensitive prefix, e.g. export. or screen."},"keyword":{"type":"string","description":"Case-insensitive substring over action, message, fields and file."},"session":{"type":"string","description":"Exact session id."},"cursor":{"type":"string","description":"next_cursor from the previous page."},"limit":{"type":"integer","minimum":1,"maximum":200,"description":"Records per page. Default 30."},"order":{"type":"string","enum":["newest","oldest"],"description":"Default newest."}},"additionalProperties":false}},"#,
     r#"{"name":"sessions","description":"List recent sessions with record and error counts, newest first. Use it to find which run failed.","inputSchema":{"type":"object","properties":{"limit":{"type":"integer","minimum":1,"maximum":100,"description":"Sessions to return. Default 20."},"last_minutes":{"type":"integer","minimum":0}},"additionalProperties":false}},"#,
     r#"{"name":"stats","description":"Record count, byte size, segment count and time coverage of the log directory. Scans the whole log.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},"#,
-    r#"{"name":"share_logs","description":"Share matching records as JSONL text by default, so the caller never locates a file. mode=file writes into <dir>/exports/ and returns the path.","inputSchema":{"type":"object","properties":{"mode":{"type":"string","enum":["share","file"],"description":"share = return JSONL text (default); file = write into <dir>/exports/."},"limit":{"type":"integer","minimum":1,"maximum":1000,"description":"Share mode record cap, default 200."},"order":{"type":"string","enum":["oldest","newest"],"description":"Share mode direction, default oldest."},"host":{"type":"string","description":"File mode: name stem, default eglc."},"tz_offset_min":{"type":"integer","description":"File mode: UTC offset for the name stamp, default 0."},"kind":{"type":"string","enum":["event","diag"]},"min_level":{"type":"string","enum":["trace","debug","info","warn","error","fatal"]},"max_level":{"type":"string","enum":["trace","debug","info","warn","error","fatal"]},"last_minutes":{"type":"integer","minimum":0},"from_ns":{"type":"integer"},"to_ns":{"type":"integer"},"action_prefix":{"type":"string"},"keyword":{"type":"string"},"session":{"type":"string"}},"additionalProperties":false}}"#,
+    r#"{"name":"share_logs","description":"Share matching records as JSONL text by default, so the caller never locates a file. mode=file writes into <dir>/exports/ and returns the path.","inputSchema":{"type":"object","properties":{"mode":{"type":"string","enum":["share","file"],"description":"share = return JSONL text (default); file = write into <dir>/exports/."},"limit":{"type":"integer","minimum":1,"maximum":1000,"description":"Share mode record cap, default 200."},"order":{"type":"string","enum":["oldest","newest"],"description":"Share mode direction, default oldest."},"cursor":{"type":"string","description":"Share mode: _meta.next_cursor from the previous share to continue."},"host":{"type":"string","description":"File mode: name stem, default eglc."},"tz_offset_min":{"type":"integer","description":"File mode: UTC offset for the name stamp, default 0."},"kind":{"type":"string","enum":["event","diag"]},"min_level":{"type":"string","enum":["trace","debug","info","warn","error","fatal"]},"max_level":{"type":"string","enum":["trace","debug","info","warn","error","fatal"]},"last_minutes":{"type":"integer","minimum":0},"from_ns":{"type":"integer"},"to_ns":{"type":"integer"},"action_prefix":{"type":"string"},"keyword":{"type":"string"},"session":{"type":"string"}},"additionalProperties":false}}"#,
     "]"
 );
 #[cfg(test)]
@@ -969,6 +986,95 @@ mod tests {
         let head = page.lines().next().expect("meta line");
         assert!(head.contains(r#""has_more":true"#), "{head}");
         assert!(head.contains(r#""truncated":true"#), "{head}");
+    }
+
+    fn meta_next_cursor(head: &str) -> Option<String> {
+        let key = "\"next_cursor\":";
+        let start = head.find(key)? + key.len();
+        let rest = &head[start..];
+        if rest.starts_with("null") {
+            return None;
+        }
+        let rest = rest.strip_prefix('"')?;
+        let end = rest.find('"')?;
+        Some(rest[..end].to_string())
+    }
+
+    #[test]
+    fn share_cursor_continues_without_gaps() {
+        let dir = tmp("share-cursor");
+        seed(&dir);
+        let opts = Options::new(&dir);
+        let all = call_tool(&opts, Some(r#"{"name":"share_logs","arguments":{}}"#))
+            .expect("share all");
+        let expected: Vec<String> = all.lines().skip(1).map(|s| s.to_string()).collect();
+        assert_eq!(expected.len(), 5, "{all}");
+        let mut got: Vec<String> = Vec::new();
+        let mut cursor: Option<String> = None;
+        for _ in 0..10 {
+            let args = match &cursor {
+                None => r#"{"name":"share_logs","arguments":{"limit":1}}"#.to_string(),
+                Some(c) => format!(
+                    r#"{{"name":"share_logs","arguments":{{"limit":1,"cursor":{}}}}}"#,
+                    quoted(c)
+                ),
+            };
+            let text = call_tool(&opts, Some(&args)).expect("share page");
+            let mut lines = text.lines();
+            let head = lines.next().expect("meta line");
+            got.extend(lines.map(|l| l.to_string()));
+            cursor = meta_next_cursor(head);
+            if cursor.is_none() {
+                break;
+            }
+        }
+        assert!(cursor.is_none(), "pagination did not finish");
+        assert_eq!(got, expected);
+    }
+
+    #[test]
+    fn share_char_cap_cursor_does_not_skip_records() {
+        let dir = tmp("share-cap");
+        {
+            let core = Core::open(Config {
+                dir: dir.clone(),
+                app_id: "t".into(),
+                ..Config::default()
+            })
+            .unwrap();
+            for i in 0..4 {
+                core.event("big", Phase::Info, &format!("{i} {}", "z".repeat(12_000)), "{}")
+                    .unwrap();
+            }
+            core.flush().unwrap();
+        }
+        let opts = Options::new(&dir);
+        let mut got: Vec<String> = Vec::new();
+        let mut cursor: Option<String> = None;
+        for _ in 0..10 {
+            let args = match &cursor {
+                None => r#"{"name":"share_logs","arguments":{"limit":4}}"#.to_string(),
+                Some(c) => format!(
+                    r#"{{"name":"share_logs","arguments":{{"limit":4,"cursor":{}}}}}"#,
+                    quoted(c)
+                ),
+            };
+            let text = call_tool(&opts, Some(&args)).expect("share page");
+            let mut lines = text.lines();
+            let head = lines.next().expect("meta line");
+            got.extend(lines.map(|l| l.to_string()));
+            cursor = meta_next_cursor(head);
+            if cursor.is_none() {
+                break;
+            }
+        }
+        assert_eq!(got.len(), 4, "each record must be shared exactly once");
+        for (i, line) in got.iter().enumerate() {
+            assert!(
+                line.contains(&format!("\"message\":\"{i} zzz")),
+                "order broken at {i}"
+            );
+        }
     }
 
     #[test]

@@ -319,34 +319,24 @@ impl Inner {
     }
 }
 
-pub(crate) fn unique_export_path(dir: &std::path::Path, base: &str) -> PathBuf {
-    let first = dir.join(base);
-    if !first.exists() {
-        return first;
+/// Candidate `n` for a same-second export (`n == 1` is the canonical name,
+/// `n >= 2` appends `-<n>`). The name is only a proposal: callers must claim
+/// it atomically (`create_new` / `create_dir`) and move to the next candidate
+/// on `AlreadyExists`, so concurrent exports never share a path.
+pub(crate) fn export_candidate(dir: &std::path::Path, base: &str, n: u64) -> PathBuf {
+    if n <= 1 {
+        return dir.join(base);
     }
     let stem = base.strip_suffix(".jsonl").unwrap_or(base);
-    for n in 2u64.. {
-        let candidate = dir.join(format!("{stem}-{n}.jsonl"));
-        if !candidate.exists() {
-            return candidate;
-        }
-    }
-    // The loop is practically unreachable; keep the canonical name as a fallback.
-    dir.join(base)
+    dir.join(format!("{stem}-{n}.jsonl"))
 }
 
-fn unique_dir_path(dir: &std::path::Path, base: &str) -> PathBuf {
-    let first = dir.join(base);
-    if !first.exists() {
-        return first;
+fn bundle_candidate(dir: &std::path::Path, base: &str, n: u64) -> PathBuf {
+    if n <= 1 {
+        dir.join(base)
+    } else {
+        dir.join(format!("{base}-{n}"))
     }
-    for n in 2u64.. {
-        let candidate = dir.join(format!("{base}-{n}"));
-        if !candidate.exists() {
-            return candidate;
-        }
-    }
-    dir.join(base)
 }
 
 /// Cheap to clone; all clones share the same writer and sequence.
@@ -678,10 +668,17 @@ impl Core {
         host: &str,
     ) -> io::Result<(PathBuf, u64)> {
         fs::create_dir_all(export_dir)?;
+        self.inner.flush()?;
         let base = export_file_name(host, now_ns(), self.inner.cfg.tz_offset_min);
-        let path = unique_export_path(export_dir, &base);
-        let count = self.export(q, &path)?;
-        Ok((path, count))
+        for n in 1u64.. {
+            let path = export_candidate(export_dir, &base, n);
+            match export::export_new(&self.inner.cfg.dir, q, &path) {
+                Ok(count) => return Ok((path, count)),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        unreachable!("u64 candidate names are never exhausted")
     }
 
     /// Creates a support directory with `logs.jsonl`, `environment.txt` and a
@@ -696,8 +693,15 @@ impl Core {
         fs::create_dir_all(out_dir)?;
         let stamp = format::format_local_compact(now_ns(), self.inner.cfg.tz_offset_min);
         let base = format!("{}-support-{}", sanitize_project(host), stamp);
-        let dir = unique_dir_path(out_dir, &base);
-        fs::create_dir_all(&dir)?;
+        let mut n = 1u64;
+        let dir = loop {
+            let candidate = bundle_candidate(out_dir, &base, n);
+            match fs::create_dir(&candidate) {
+                Ok(()) => break candidate,
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => n += 1,
+                Err(e) => return Err(e),
+            }
+        };
 
         let log_path = dir.join("logs.jsonl");
         let records = self.export(q, &log_path)?;
@@ -830,7 +834,7 @@ impl Core {
                     && (level as u8) >= self.inner.min_diag.load(Ordering::Relaxed)
             }
             fn log(&self, record: &log::Record<'_>) {
-                if !self.enabled(&record.metadata()) {
+                if !self.enabled(record.metadata()) {
                     return;
                 }
                 let level = bridge_level(record.level());
@@ -1614,6 +1618,80 @@ mod tests {
             !scope.contains("visible"),
             "scope must not leak record contents"
         );
+    }
+
+    #[test]
+    fn concurrent_exports_never_share_a_path() {
+        let dir = tmp("export-race");
+        let core = Core::open(Config {
+            dir: dir.clone(),
+            app_id: "t".into(),
+            ..Config::default()
+        })
+        .unwrap();
+        for i in 0..20 {
+            core.event("probe", Phase::Info, &format!("m{i}"), "{}")
+                .unwrap();
+        }
+        core.flush().unwrap();
+        let handles: Vec<_> = (0..8)
+            .map(|_| {
+                let core = core.clone();
+                std::thread::spawn(move || {
+                    let mut paths = Vec::new();
+                    for _ in 0..40 {
+                        let (p, count) = core.export_default(&Query::default(), "Race").unwrap();
+                        assert_eq!(count, 20);
+                        paths.push(p);
+                    }
+                    paths
+                })
+            })
+            .collect();
+        let mut paths: Vec<PathBuf> = handles
+            .into_iter()
+            .flat_map(|h| h.join().unwrap())
+            .collect();
+        let total = paths.len();
+        assert_eq!(total, 8 * 40);
+        for p in &paths {
+            assert!(p.exists());
+            let lines = fs::read_to_string(p).unwrap().lines().count();
+            assert_eq!(lines, 20, "{} was overwritten", p.display());
+        }
+        paths.sort();
+        paths.dedup();
+        assert_eq!(paths.len(), total, "two exports returned the same path");
+    }
+
+    #[test]
+    fn huge_max_age_days_never_panics_or_prunes() {
+        let dir = tmp("huge-age");
+        let cfg = Config {
+            dir: dir.clone(),
+            app_id: "t".into(),
+            max_file_bytes: 4096,
+            max_files: 64,
+            ..Config::default()
+        };
+        {
+            let core = Core::open(cfg.clone()).unwrap();
+            for i in 0..80 {
+                core.event("pad", Phase::Info, &format!("{i} {}", "x".repeat(100)), "{}")
+                    .unwrap();
+            }
+            core.flush().unwrap();
+        }
+        let before = reader::list_segments(&dir).unwrap().len();
+        assert!(before >= 2, "expected multiple segments, got {before}");
+        let core = Core::open(Config {
+            max_age_days: u32::MAX,
+            ..cfg
+        })
+        .unwrap();
+        core.flush().unwrap();
+        let after = reader::list_segments(&dir).unwrap().len();
+        assert_eq!(before, after, "a huge max_age_days must not delete segments");
     }
 
     #[test]
