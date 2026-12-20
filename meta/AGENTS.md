@@ -18,6 +18,7 @@
 11. `Cargo.toml`
 12. `src/lib.rs`
 13. `examples/README.md`（minimal / audit_trail / log_bridge / readonly_reader）
+14. `skills/eglc/SKILL.md`（配套接入 skill；与用户 skill 目录同源）
 
 ## 职责
 
