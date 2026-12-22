@@ -1,8 +1,8 @@
 ---
 name: eglc
-description: "V0.16.1 · 把纯 Rust 日志 SDK EGLC（Elegant Geek Log Core）接进宿主项目并用起来，以及维护 EGLC 自身：依赖接入、Core 配置、event/diag 写入、session/Op、游标查询、JSONL 导出、support bundle、只读进程接口、log 门面、自建 MCP 对接、SDK 迭代与 skill 同步。触发词：EGLC、接入 EGLC、用 EGLC 写日志、EGLC SDK、eglc 依赖、EGLC 查询导出、EGLC 日志、给项目接日志、升级 EGLC、同步 EGLC skill。仅当涉及 EGLC 的接入、使用或伴随 SDK 迭代的 skill 维护时使用；不用于非 EGLC 日志库选型、通用日志概念问答、单纯给 EGLC 仓库发版打包（走 egr）。"
+description: "V0.16.2 · 把纯 Rust 日志 SDK EGLC（Elegant Geek Log Core）接进宿主项目并用起来，以及维护 EGLC 自身：依赖接入、Core 配置、event/diag 写入、session/Op、游标查询、JSONL 导出、support bundle、只读进程接口、log 门面、自建 MCP 对接、SDK 迭代与 skill 同步。触发词：EGLC、接入 EGLC、用 EGLC 写日志、EGLC SDK、eglc 依赖、EGLC 查询导出、EGLC 日志、给项目接日志、升级 EGLC、同步 EGLC skill。仅当涉及 EGLC 的接入、使用或伴随 SDK 迭代的 skill 维护时使用；不用于非 EGLC 日志库选型、通用日志概念问答、单纯给 EGLC 仓库发版打包（走 egr）。"
 metadata:
-  version: "0.16.1"
+  version: "0.16.2"
   category: "workflow"
   tags: "rust, logging, sdk, eglc, audit, mcp"
   owner: "ElegantGeek"
@@ -27,9 +27,9 @@ metadata:
 ## 维护线（同一仓库双产物：SDK + 本 skill）
 
 - `M1` **取料**：读 `SDK/Cargo.toml`、`SDK/meta/CHANGELOG.md`、`SDK/docs/API.md`、`SDK/scripts/ci.sh`；定改动范围。出口：改 SDK → M2；只同步 skill → M3。
-- `M2` **改 SDK**：逻辑只在 `SDK/src/`，示例只转调入口；公开 API 变动同步 `SDK/README.md`、`SDK/docs/API.md`、`SDK/docs/ARCHITECTURE.md`、`SDK/docs/MCP.md`、`SDK/schema/`、`SDK/examples/`、`SDK/tests/`；版本改 `SDK/Cargo.toml`（版本源，同步 `SDK/Cargo.lock`）+ `SDK/meta/VERSION` + `SDK/meta/CHANGELOG.md`，并同步 `SDK/README.md` / `SDK/docs/` / 根 `README.md` 与 skill 版本字段。出口：SDK 与文档一致 → M3。
-- `M3` **同步 skill**：SDK 版本、接口、目录或红线有变 → 按 egs 规范 `EDIT` 本文件（skill 位于仓库 `skill/eglc/SKILL.md`，与 `SDK/` 同仓库、统一版本号 `x.y.z`，不再单独用 1.x；开发文档为主项目目录 `EGLC-skill开发文档.md`），升 `metadata.version` 与 description 的 `V`，同步 `skill/README.md` 与开发文档变更记录，只动相关处，不删既有规则。出口：skill、README 与开发文档已同步 → M4。
-- `M4` **门禁与发布**：`bash SDK/scripts/ci.sh` 全绿（fmt / clippy `-D warnings` / default+all-features 测试 / 全部示例 / `cargo doc`）；推 `ElegantGeek/eglc` main；发版由仓库根按 egr 双产物（`SDK/` + `skill/`）走同一 Release，云端 `RELEASE.md`、`versions/<version>/` 按 egr，已发布目录只读不改。出口：main 已推、发布完成。
+- `M2` **改 SDK**：逻辑只在 `SDK/src/`，示例只转调入口；公开 API 变动同步 `SDK/README.md`、`SDK/docs/API.md`、`SDK/docs/ARCHITECTURE.md`、`SDK/docs/MCP.md`、`SDK/schema/`、`SDK/examples/`、`SDK/tests/`；版本改 `SDK/Cargo.toml`（版本源，同步 `SDK/Cargo.lock`）+ `SDK/meta/VERSION` + `SDK/meta/CHANGELOG.md`，并同步 `SDK/README.md` / `SDK/docs/` / 根 `README.md` 的 SDK 版本标注；skill 需适配新 SDK → M3。出口：SDK 与文档一致 → M3。
+- `M3` **同步 skill**：SDK 版本、接口、目录或红线有变 → 按 egs 规范 `EDIT` 本文件（skill 位于仓库 `skill/eglc/SKILL.md`，与 `SDK/` 同仓库但版本线独立；开发文档为主项目目录 `EGLC-skill开发文档.md`），升 `metadata.version` 与 description 的 `V`，同步 `skill/README.md`、适配的 SDK 版本与开发文档变更记录，只动相关处，不删既有规则。出口：skill、README 与开发文档已同步 → M4。
+- `M4` **门禁与发布**：`bash SDK/scripts/ci.sh` 全绿（fmt / clippy `-D warnings` / default+all-features 测试 / 全部示例 / `cargo doc`）；推 `ElegantGeek/eglc` main；发版由仓库根按 egr 双产物（`SDK/` + `skill/`）各按自身版本线走 GitHub Release（同批可共用 Release）并同步 `releases/` 镜像，已发布目录只读不改。出口：main 已推、发布完成。
 
 ## 红线
 

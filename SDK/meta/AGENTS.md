@@ -51,7 +51,7 @@
 - `export_default` / `export_named` 返回实际路径，宿主 UI 显示该路径；同一秒冲突自动追加 `-2`。`export_bundle` 的目录不是 zip，宿主自行压缩。
 - 帧格式为 v2，session 存在 payload 第四段；读取器兼容 v1。不要绕过 `Writer` 直接写 `.lgc`。
 - 字段白名单用 `eglc::privacy::filter_fields`；错误诊断用 `Core::diag_error`，不要写错误消息。
-- `Cargo.toml` 是版本源；改版本时同步 `meta/VERSION`、`meta/CHANGELOG.md` 与仓库根 README；SDK 与 skill 共用同一版本号。
+- `Cargo.toml` 是版本源；改版本时同步 `meta/VERSION`、`meta/CHANGELOG.md` 与仓库根 README 的 SDK 版本标注；SDK 与 skill 版本线独立，不要求同号。
 - 不内置 MCP：对接 MCP 由宿主自行完成，核心只提供 `query` / `stats` / `export` / `Record::to_json_line` / `Page::to_jsonl` 等接口（映射见 `docs/MCP.md`）。
 - 品牌名 `EGLC` 与图标用于仓库展示；导出文件名使用宿主项目名。
 - 发布集三件：`EG-eglc-Source-v<版本>.tar.gz`、`EG-eglc-CHANGELOG-v<版本>.md`、`EG-eglc-SHA256SUMS-v<版本>.txt`（无独立二进制产物）。

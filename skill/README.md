@@ -2,7 +2,7 @@
 
 > 面向 AI 工作模式的 EGLC 技能：把 Rust 日志 SDK **EGLC**（Elegant Geek Log Core）接进宿主项目，或在 SDK 迭代时同步技能自身。
 
-本目录是 EGLC 仓库两个产物之一（另一个是 [`../SDK/`](../SDK/README.md)）。两者共用统一版本线；skill 当前版本：**0.16.1**，适配 **EGLC SDK 0.16.0**。
+本目录是 EGLC 仓库两个产物之一（另一个是 [`../SDK/`](../SDK/README.md)）。两者版本线独立；skill 当前版本：**0.16.2**，适配 **EGLC SDK 0.16.0**。
 
 ## 是什么
 
@@ -37,8 +37,8 @@ EGLC、接入 EGLC、用 EGLC 写日志、EGLC SDK、eglc 依赖、EGLC 查询�
 
 ## 版本与发布
 
-- 当前版本：skill **0.16.1**（适配 SDK 0.16.0；统一版本线发布，不再单独使用 1.x）
-- 发布：与 SDK 同一版本进入同一个 GitHub Release：<https://github.com/ElegantGeek/eglc/releases>
+- 当前版本：skill **0.16.2**（适配 SDK 0.16.0；skill 与 SDK 各自独立版本线）
+- 发布：进入 GitHub Release（仓库内镜像 `releases/`）：<https://github.com/ElegantGeek/eglc/releases>
 - 源码：<https://github.com/ElegantGeek/eglc>（skill 位于 `skill/`）
 
 ## 许可

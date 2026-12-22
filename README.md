@@ -53,7 +53,7 @@ bash SDK/scripts/ci.sh      # 完整门禁：fmt、clippy、默认/全特性测�
 
 ## 版本与发布
 
-- 当前版本：SDK `0.16.0`、skill `0.16.1`（SDK 与 skill 按各自版本线独立迭代；skill 0.16.1 适配 SDK 0.16.0）
+- 当前版本：SDK `0.16.0`、skill `0.16.2`（SDK 与 skill 按各自版本线独立迭代；skill 0.16.2 适配 SDK 0.16.0）
 - GitHub Releases：<https://github.com/ElegantGeek/eglc/releases>
 - 仓库内产物镜像：[releases/0.16.0/](releases/0.16.0/)（入口见 [releases/README.md](releases/README.md)）
 
