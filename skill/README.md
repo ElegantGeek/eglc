@@ -2,7 +2,7 @@
 
 > 面向 AI 工作模式的 EGLC 技能：把 Rust 日志 SDK **EGLC**（Elegant Geek Log Core）接进宿主项目，或在 SDK 迭代时同步技能自身。
 
-本目录是 EGLC 仓库两个产物之一（另一个是 [`../SDK/`](../SDK/README.md)）。两者版本线独立；skill 当前版本：**0.16.2**，适配 **EGLC SDK 0.16.0**。
+本目录是 EGLC 仓库两个产物之一（另一个是 [`../SDK/`](../SDK/README.md)）。两者版本线独立；skill 当前版本：**0.16.3**，适配 **EGLC SDK 0.16.0**。
 
 ## 是什么
 
@@ -10,6 +10,7 @@
 - 覆盖两条线：
   - **接入线 1–9 步**：判边界 → 取必问项 → 加依赖 → 建 `Core` → 写 `event` / `diag` / `Op` / session → 查询导出与 support bundle → 外部只读 / MCP → 验收 → 交付。
   - **维护线 M1–M4**：取料 → 改 SDK → 同步 skill 与开发文档 → 跑 `SDK/scripts/ci.sh` 门禁并按 egr 发版。
+- 默认强制启用日志自动清理：`max_files` / `max_total_bytes` 必须有上限（SDK 默认 8 段 / 64 MiB），轮转和重开时自动裁剪旧段，避免日志无限累加。
 - 内含隐私与边界红线：不落敏感字段、不把 `EGLC` 当 `app_id`、外部只读不调 `Core::open`、不内置 MCP。
 
 ## 安装与使用
@@ -37,7 +38,7 @@ EGLC、接入 EGLC、用 EGLC 写日志、EGLC SDK、eglc 依赖、EGLC 查询�
 
 ## 版本与发布
 
-- 当前版本：skill **0.16.2**（适配 SDK 0.16.0；skill 与 SDK 各自独立版本线）
+- 当前版本：skill **0.16.3**（适配 SDK 0.16.0；skill 与 SDK 各自独立版本线）
 - 发布：进入 GitHub Release（仓库内镜像 `releases/`）：<https://github.com/ElegantGeek/eglc/releases>
 - 源码：<https://github.com/ElegantGeek/eglc>（skill 位于 `skill/`）
 
