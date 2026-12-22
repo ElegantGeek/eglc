@@ -1,0 +1,2 @@
+e4cc3ebd8a3bb288ca33dc75946cee11236624a68daedd272a1d8610215995e5  EG-eglc-SDK-Source-v0.16.0.tar.gz
+eb9adb60c760472e6cf4ba5f0324a97120ae3cb4da0ba233ca0ba4c05e9deb54  EG-eglc-SDK-CHANGELOG-v0.16.0.md

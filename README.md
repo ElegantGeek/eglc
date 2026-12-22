@@ -28,9 +28,10 @@
 │   ├── Cargo.toml         # crate: eglc
 │   ├── src/ tests/ examples/ docs/ schema/ meta/ scripts/ assets/
 │   └── LICENSE
-└── skill/                 # 技能产物
-    ├── README.md
-    └── eglc/SKILL.md
+├── skill/                 # 技能产物
+│   ├── README.md
+│   └── eglc/SKILL.md
+└── releases/              # 仓库内发布产物副本（0.16.0 起）
 ```
 
 ## 快速验证 SDK
@@ -48,6 +49,7 @@ bash SDK/scripts/ci.sh      # 完整门禁：fmt、clippy、默认/全特性测�
 
 - 当前版本：`0.16.0`（SDK 与 skill 统一版本号）
 - SDK 与 skill 同一版本随同一个 GitHub Release 发布：<https://github.com/ElegantGeek/eglc/releases>
+- 仓库内同步查看与下载：[releases/0.16.0/](releases/0.16.0/)（入口见 [releases/README.md](releases/README.md)）
 
 ## 许可
 
