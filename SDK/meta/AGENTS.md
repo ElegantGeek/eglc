@@ -16,12 +16,12 @@
 9. `docs/FORMAT.md`
 10. `schema/eglc-log.schema.json`
 11. `Cargo.toml`
-12. `src/lib.rs`
+12. `src/lib.rs`（对外门面）与 `components/*/src/lib.rs`（组件实现）
 13. `examples/README.md`（minimal / audit_trail / log_bridge / readonly_reader）
 
 ## 职责
 
-- 载体：`rust-crate`；本目录（`SDK/`）的 `Cargo.toml` + `src/lib.rs`，只提供 Rust 库接口；仓库根是双产物布局（`SDK/` + `skill/`）。
+- 载体：`rust-crate`；本目录（`SDK/`）的 `Cargo.toml` + `src/lib.rs` 是对外门面 `eglc`，实现拆在 `components/` 下的 13 个组件 crate 中；只提供 Rust 库接口，仓库根是双产物布局（`SDK/` + `skill/`）。
 - 提供：审计事件与诊断日志的写入、分段存储、查询、统计与 JSONL 导出。
 - 交给宿主：`Config.dir`、`app_id`、进程标签、保留策略与导出目录由宿主决定；App 生命周期、界面、分享方式由宿主管理。
 - 不提供：MCP 服务端/二进制、Web Demo、平台适配层；宿主需要 MCP 时自己把 Rust 接口包成 MCP 工具（见 `docs/MCP.md`）。
@@ -41,7 +41,7 @@
 
 ## 铁律
 
-- 逻辑只在 `src/`；示例只转调组件入口。
+- 逻辑只在 `SDK/src/`（门面）与 `SDK/components/*/src/`（组件）；示例只转调组件入口。
 - 一个宿主进程一个 `Core`，跨线程 `Clone` 共享；需要全局 logger 或 panic 捕获时，由宿主显式调用 `install_panic_hook` 或接入 `log` feature。
 - `queue_capacity = 0` 为默认同步写入；大于 0 才启用有界异步队列，队列满时写入返回 `WouldBlock` 并按 `health().dropped` 计数。审计事件不应在不知情时丢。
 - `Session` 是线程本地守卫，不能跨线程移动；`start_session` 后同一线程的 event/diag 自动带 `session`。
@@ -51,7 +51,7 @@
 - `export_default` / `export_named` 返回实际路径，宿主 UI 显示该路径；同一秒冲突自动追加 `-2`。`export_bundle` 的目录不是 zip，宿主自行压缩。
 - 帧格式为 v2，session 存在 payload 第四段；读取器兼容 v1。不要绕过 `Writer` 直接写 `.lgc`。
 - 字段白名单用 `eglc::privacy::filter_fields`；错误诊断用 `Core::diag_error`，不要写错误消息。
-- `Cargo.toml` 是版本源；改版本时同步 `meta/VERSION`、`meta/CHANGELOG.md` 与仓库根 README 的 SDK 版本标注；SDK 与 skill 版本线独立，不要求同号。
+- `SDK/Cargo.toml`（门面）与 `SDK/components/*/Cargo.toml`（组件，统一版本号）是版本源；改版本时同步锁文件、`meta/VERSION`、`meta/CHANGELOG.md` 与仓库根 README 的 SDK 版本标注；SDK 与 skill 版本线独立，不要求同号。
 - 不内置 MCP：对接 MCP 由宿主自行完成，核心只提供 `query` / `stats` / `export` / `Record::to_json_line` / `Page::to_jsonl` 等接口（映射见 `docs/MCP.md`）。
 - 品牌名 `EGLC` 与图标用于仓库展示；导出文件名使用宿主项目名。
 - 发布集三件：`EG-eglc-Source-v<版本>.tar.gz`、`EG-eglc-CHANGELOG-v<版本>.md`、`EG-eglc-SHA256SUMS-v<版本>.txt`（无独立二进制产物）。

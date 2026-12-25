@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 //! Minimal JSON string escaping and object validation so the core needs no
 //! serde dependency.
 
@@ -210,7 +212,7 @@ impl<'a> Parser<'a> {
 
 /// Ranges of top-level object values plus their decoded keys. Used by the
 /// privacy allowlist; `None` means the whole object is invalid.
-pub(crate) fn object_entries(s: &str) -> Option<Vec<(String, std::ops::Range<usize>)>> {
+pub fn object_entries(s: &str) -> Option<Vec<(String, std::ops::Range<usize>)>> {
     let s = s.trim();
     let mut p = Parser {
         b: s.as_bytes(),

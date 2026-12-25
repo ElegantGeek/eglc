@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 //! Privacy helpers for host field objects.
 //!
 //! GestureEVO restricts diagnostic metadata with a closed allowlist instead of
@@ -5,7 +7,7 @@
 //! model: the host names the fields it is willing to persist, and this helper
 //! drops everything else while preserving valid JSON.
 
-use crate::json::{escape_into, object_entries};
+use eglc_json::{escape_into, object_entries};
 
 /// Keeps only top-level fields whose keys appear in `allowed`.
 ///

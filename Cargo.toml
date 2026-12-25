@@ -1,5 +1,5 @@
 [workspace]
-members = ["SDK"]
+members = ["SDK", "SDK/components/*"]
 exclude = [
     "SDK/examples/audit_trail",
     "SDK/examples/log_bridge",

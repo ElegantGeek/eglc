@@ -1,0 +1,14 @@
+[package]
+name = "eglc-export"
+version = "0.16.0"
+edition = "2021"
+license = "MIT"
+authors = ["ElegantGeek"]
+repository = "https://github.com/ElegantGeek/eglc"
+publish = false
+
+[dependencies]
+eglc-model = { path = "../eglc-model" }
+eglc-query = { path = "../eglc-query" }
+eglc-reader = { path = "../eglc-reader" }
+eglc-time = { path = "../eglc-time" }

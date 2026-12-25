@@ -16,18 +16,20 @@
 
 ## 技术栈与目录
 
-- **语言 / 构建**：Rust（edition 2021），Cargo workspace（成员：`SDK`）；skill 为单文件 Markdown 技能（EGS 规范）。
+- **语言 / 构建**：Rust（edition 2021），Cargo workspace（成员：`SDK` 与 `SDK/components/*`）；skill 为单文件 Markdown 技能（EGS 规范）。
 - **依赖**：默认零第三方依赖；宿主项目为 Rust。
 
 ```text
 .
 ├── README.md              # 仓库首页（两产物共用，本文件）
 ├── LICENSE                # MIT
-├── Cargo.toml             # Cargo workspace（成员：SDK）
-├── SDK/                   # EGLC SDK（Rust crate: eglc）
+├── Cargo.toml             # Cargo workspace（成员：SDK 与 SDK/components/*）
+├── SDK/                   # EGLC SDK（对外 crate: eglc）
 │   ├── README.md          # SDK 详细说明
-│   ├── Cargo.toml         # crate: eglc
-│   ├── src/ tests/ examples/ docs/ schema/ meta/ scripts/ assets/
+│   ├── Cargo.toml         # 对外门面 crate: eglc
+│   ├── src/               # 门面 lib.rs（公开 API re-export）与 tests/
+│   ├── components/        # 组件 crate（core/model/format/storage/query/export 等 13 个）
+│   ├── examples/ docs/ schema/ meta/ scripts/ assets/
 │   └── LICENSE
 ├── skill/                 # EGLC skill（SDK 的使用器）
 │   ├── README.md

@@ -1,6 +1,11 @@
+#![forbid(unsafe_code)]
+//! Record model shared by EGLC writers, readers, queries and exports.
+
 //! Record model: two streams (audit events + diagnostics) share one frame format.
 
 use std::fmt;
+
+use eglc_time::format_iso;
 
 /// Severity. Numeric order matters: filters use `>=`.
 #[repr(u8)]
@@ -184,7 +189,45 @@ impl Record {
     /// itself (log viewer, "copy logs" button, its own MCP tool).
     pub fn to_json_line(&self) -> String {
         let mut s = String::with_capacity(200);
-        crate::query::record_json(&mut s, self);
+        crate::record_json(&mut s, self);
         s
     }
+}
+
+pub fn record_json(s: &mut String, r: &Record) {
+    s.push_str("{\"seq\":");
+    s.push_str(&r.seq.to_string());
+    s.push_str(",\"ts_ns\":");
+    s.push_str(&r.ts_ns.to_string());
+    s.push_str(",\"ts\":\"");
+    s.push_str(&format_iso(r.ts_ns));
+    s.push_str("\",\"kind\":\"");
+    s.push_str(r.kind.as_str());
+    s.push_str("\",\"level\":\"");
+    s.push_str(r.level.as_str());
+    s.push_str("\",\"phase\":\"");
+    s.push_str(r.phase.as_str());
+    s.push_str("\",\"action\":\"");
+    eglc_json::escape_into(s, &r.action);
+    s.push_str("\",\"message\":\"");
+    eglc_json::escape_into(s, &r.message);
+    s.push_str("\",\"fields\":");
+    if eglc_json::looks_like_object(&r.fields) {
+        eglc_json::push_object_single_line(s, &r.fields);
+    } else {
+        s.push_str("{\"_raw\":\"");
+        eglc_json::escape_into(s, &r.fields);
+        s.push_str("\"}");
+    }
+    s.push_str(",\"session\":\"");
+    eglc_json::escape_into(s, &r.session);
+    s.push_str("\",\"file\":\"");
+    eglc_json::escape_into(s, &r.file);
+    s.push_str("\",\"line\":");
+    s.push_str(&r.line.to_string());
+    s.push_str(",\"thread\":");
+    s.push_str(&r.thread_id.to_string());
+    s.push_str(",\"duration_ns\":");
+    s.push_str(&r.duration_ns.to_string());
+    s.push('}');
 }

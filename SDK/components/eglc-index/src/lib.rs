@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 //! Sparse per-segment index.
 //!
 //! Every `INDEX_STRIDE` frames the writer appends a 32-byte checkpoint to
@@ -19,7 +21,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::format::crc32;
+use eglc_format::crc32;
 
 pub const INDEX_STRIDE: u32 = 64;
 const MAGIC: [u8; 4] = *b"LGCI";

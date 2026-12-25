@@ -4,23 +4,26 @@
 
 EGLC 是一个进程内嵌的 Rust 日志 SDK（library crate）。它不启动服务、不监听端口、不引入异步运行时，也不依赖 serde；默认只依赖 `std`。宿主把 `Core` 当作一个线程安全的句柄使用，所有存储、索引、查询与编码细节都封装在 crate 内。
 
-## 模块地图
+## 组件地图
 
-| 模块 | 职责 |
-|---|---|
-| `src/lib.rs` | 对外门面：`Config` / `Core` / `Session` / `Op` / `Health` 等类型与公开函数 |
-| `src/record.rs` | `Record` 模型与 `Level` / `Phase` / `Kind` 枚举、`to_json_line()` |
-| `src/format.rs` | 帧编码/解码（LGC1 v2，CRC32，payload 长度上限 4 MiB）、时间格式化 |
-| `src/writer.rs` | 分段写入器：追加、轮转、稀疏索引、保留策略（prune）、fsync 策略 |
-| `src/sink.rs` | 同步写入 / 有界异步队列（后台线程）与健康计数 |
-| `src/crash.rs` | 独立 crash sink：panic 记录写入 `*-crash-*.lgc`，不经过普通写入器锁 |
-| `src/index.rs` | `.idx` 稀疏索引读写与校验（CRC 保护；损坏时退化为整段扫描） |
-| `src/reader.rs` | 分段枚举、帧遍历、游标格式、统计 |
-| `src/query.rs` | `Query` / `Matcher` / `Page`；oldest（下一帧偏移游标）与 newest（`rev:<seg>#<frame offset>` 游标 + 索引倒序块扫描）两种分页 |
-| `src/export.rs` | JSONL 流式导出；`export_new` 用 `create_new` 原子占名 |
-| `src/export_name.rs` | `<项目名>-<YYYYMMDD>-<HHMMSS>.jsonl` 命名与项目名清洗 |
-| `src/privacy.rs` | `filter_fields` key 白名单 |
-| `src/json.rs` | 零依赖 JSON 字符串转义、对象校验与字段解析辅助 |
+SDK 由一组只通过 Cargo 依赖单向连接的组件 crate 组成；`SDK/src/lib.rs` 的 `eglc` crate 只做公开 API 门面与 re-export，不承载实现。
+
+| 组件 | 位置 | 职责 |
+|---|---|---|
+| `eglc`（门面） | `SDK/src/lib.rs` | 对外统一入口，re-export 原公开 API |
+| `eglc-core` | `components/eglc-core` | 运行时：`Config` / `Core` / `Session` / `Op` / `Health` / support bundle / panic 与 log 桥 |
+| `eglc-model` | `components/eglc-model` | `Record` 模型、`Level` / `Phase` / `Kind` 枚举、`to_json_line()` 与记录 JSON 序列化 |
+| `eglc-time` | `components/eglc-time` | `now_ns`、UTC ISO 时间与本地导出时间格式化 |
+| `eglc-json` | `components/eglc-json` | 零依赖 JSON 字符串转义、对象校验与字段解析辅助 |
+| `eglc-format` | `components/eglc-format` | 帧编码/解码（LGC1 v2，CRC32，payload 长度上限 4 MiB）与记录校验 |
+| `eglc-privacy` | `components/eglc-privacy` | `filter_fields` key 白名单 |
+| `eglc-index` | `components/eglc-index` | `.idx` 稀疏索引读写与校验（CRC 保护；损坏时退化为整段扫描） |
+| `eglc-reader` | `components/eglc-reader` | 分段枚举、帧遍历、游标格式、统计 |
+| `eglc-writer` | `components/eglc-writer` | 分段写入器：追加、轮转、稀疏索引、保留策略（prune）、fsync 策略 |
+| `eglc-sink` | `components/eglc-sink` | 同步写入 / 有界异步队列（后台线程）与健康计数 |
+| `eglc-crash` | `components/eglc-crash` | 独立 crash sink：panic 记录写入 `*-crash-*.lgc`，不经过普通写入器锁 |
+| `eglc-query` | `components/eglc-query` | `Query` / `Matcher` / `Page`；oldest（下一帧偏移游标）与 newest（`rev:<seg>#<frame offset>` 游标 + 索引倒序块扫描）两种分页 |
+| `eglc-export` | `components/eglc-export` | JSONL 流式导出、`export_new` 原子占名、`<项目名>-<YYYYMMDD>-<HHMMSS>.jsonl` 命名与项目名清洗 |
 
 ## 写入路径
 

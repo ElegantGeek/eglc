@@ -1,0 +1,24 @@
+[package]
+name = "eglc-core"
+version = "0.16.0"
+edition = "2021"
+license = "MIT"
+authors = ["ElegantGeek"]
+repository = "https://github.com/ElegantGeek/eglc"
+publish = false
+
+[features]
+default = []
+log-bridge = ["dep:log"]
+
+[dependencies]
+eglc-crash = { path = "../eglc-crash" }
+eglc-export = { path = "../eglc-export" }
+eglc-format = { path = "../eglc-format" }
+eglc-model = { path = "../eglc-model" }
+eglc-query = { path = "../eglc-query" }
+eglc-reader = { path = "../eglc-reader" }
+eglc-sink = { path = "../eglc-sink" }
+eglc-time = { path = "../eglc-time" }
+eglc-writer = { path = "../eglc-writer" }
+log = { version = "0.4", optional = true, default-features = false, features = ["std"] }

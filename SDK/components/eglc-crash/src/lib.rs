@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 //! Independent fatal/crash sink.
 //!
 //! A panic can happen while the normal writer lock is held, or while a bounded
@@ -10,13 +12,13 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::PathBuf;
 
-use crate::format::{encode, validate_record};
-use crate::record::Record;
-use crate::writer::sanitize;
+use eglc_format::{encode, validate_record};
+use eglc_model::Record;
+use eglc_writer::sanitize;
 
 const CRASH_SEGMENT_BYTES: u64 = 256 * 1024;
 
-pub(crate) struct CrashWriter {
+pub struct CrashWriter {
     dir: PathBuf,
     app_id: String,
     process_tag: String,
@@ -27,7 +29,7 @@ pub(crate) struct CrashWriter {
 }
 
 impl CrashWriter {
-    pub(crate) fn new(dir: PathBuf, app_id: String, process_tag: String) -> CrashWriter {
+    pub fn new(dir: PathBuf, app_id: String, process_tag: String) -> CrashWriter {
         CrashWriter {
             dir,
             app_id,
@@ -43,7 +45,7 @@ impl CrashWriter {
         self.file = None;
         self.path = None;
         self.bytes = 0;
-        let ts_ms = crate::now_ns() / 1_000_000;
+        let ts_ms = eglc_time::now_ns() / 1_000_000;
         for _ in 0..200 {
             let name = format!(
                 "{:013}-crash-{:04}-{}-{}-{}.lgc",
@@ -73,7 +75,7 @@ impl CrashWriter {
         ))
     }
 
-    pub(crate) fn write(&mut self, rec: &Record) -> io::Result<()> {
+    pub fn write(&mut self, rec: &Record) -> io::Result<()> {
         validate_record(rec)?;
         fs::create_dir_all(&self.dir)?;
         // The active file may have been removed by `clear` or retention since
@@ -100,7 +102,7 @@ impl CrashWriter {
         Ok(())
     }
 
-    pub(crate) fn reset(&mut self) {
+    pub fn reset(&mut self) {
         self.file = None;
         self.path = None;
         self.bytes = 0;

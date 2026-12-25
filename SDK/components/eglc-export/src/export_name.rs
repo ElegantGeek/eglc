@@ -10,7 +10,7 @@
 /// The timestamp comes from `ts_ns`, so every binding can produce the same name.
 pub fn export_file_name(host: &str, ts_ns: u64, tz_offset_min: i32) -> String {
     let stem = sanitize_project(host);
-    let stamp = crate::format::format_local_compact(ts_ns, tz_offset_min);
+    let stamp = eglc_time::format_local_compact(ts_ns, tz_offset_min);
     format!("{}-{}.jsonl", stem, stamp)
 }
 

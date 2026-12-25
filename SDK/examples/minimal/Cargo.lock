@@ -5,10 +5,130 @@ version = 4
 [[package]]
 name = "eglc"
 version = "0.16.0"
+dependencies = [
+ "eglc-core",
+ "eglc-export",
+ "eglc-model",
+ "eglc-privacy",
+ "eglc-query",
+ "eglc-reader",
+ "eglc-time",
+ "eglc-writer",
+]
+
+[[package]]
+name = "eglc-core"
+version = "0.16.0"
+dependencies = [
+ "eglc-crash",
+ "eglc-export",
+ "eglc-format",
+ "eglc-model",
+ "eglc-query",
+ "eglc-reader",
+ "eglc-sink",
+ "eglc-time",
+ "eglc-writer",
+]
+
+[[package]]
+name = "eglc-crash"
+version = "0.16.0"
+dependencies = [
+ "eglc-format",
+ "eglc-model",
+ "eglc-time",
+ "eglc-writer",
+]
+
+[[package]]
+name = "eglc-export"
+version = "0.16.0"
+dependencies = [
+ "eglc-model",
+ "eglc-query",
+ "eglc-reader",
+ "eglc-time",
+]
+
+[[package]]
+name = "eglc-format"
+version = "0.16.0"
+dependencies = [
+ "eglc-model",
+]
+
+[[package]]
+name = "eglc-index"
+version = "0.16.0"
+dependencies = [
+ "eglc-format",
+]
+
+[[package]]
+name = "eglc-json"
+version = "0.16.0"
 
 [[package]]
 name = "eglc-minimal"
 version = "0.16.0"
 dependencies = [
  "eglc",
+]
+
+[[package]]
+name = "eglc-model"
+version = "0.16.0"
+dependencies = [
+ "eglc-json",
+ "eglc-time",
+]
+
+[[package]]
+name = "eglc-privacy"
+version = "0.16.0"
+dependencies = [
+ "eglc-json",
+]
+
+[[package]]
+name = "eglc-query"
+version = "0.16.0"
+dependencies = [
+ "eglc-index",
+ "eglc-json",
+ "eglc-model",
+ "eglc-reader",
+]
+
+[[package]]
+name = "eglc-reader"
+version = "0.16.0"
+dependencies = [
+ "eglc-format",
+ "eglc-model",
+]
+
+[[package]]
+name = "eglc-sink"
+version = "0.16.0"
+dependencies = [
+ "eglc-model",
+ "eglc-time",
+ "eglc-writer",
+]
+
+[[package]]
+name = "eglc-time"
+version = "0.16.0"
+
+[[package]]
+name = "eglc-writer"
+version = "0.16.0"
+dependencies = [
+ "eglc-format",
+ "eglc-index",
+ "eglc-model",
+ "eglc-reader",
+ "eglc-time",
 ]

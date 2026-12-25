@@ -1,12 +1,14 @@
+#![forbid(unsafe_code)]
+
 //! Query filter and page encoding. The page is returned as JSON so every
 //! platform binding can decode it with its own native JSON parser.
 
 use std::path::Path;
 
-use crate::format::format_iso;
-use crate::index;
-use crate::reader::{format_cursor, list_segments, read_block, visit, Stats};
-use crate::record::{Kind, Level, Record};
+use eglc_index as index;
+use eglc_json::escape_into;
+use eglc_model::{record_json, Kind, Level, Record};
+use eglc_reader::{format_cursor, list_segments, read_block, visit, Stats};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Order {
@@ -79,7 +81,7 @@ impl Page {
         match &self.next_cursor {
             Some(c) => {
                 s.push('"');
-                crate::json::escape_into(&mut s, c);
+                escape_into(&mut s, c);
                 s.push('"');
             }
             None => s.push_str("null"),
@@ -102,44 +104,6 @@ impl Page {
     }
 }
 
-pub(crate) fn record_json(s: &mut String, r: &Record) {
-    s.push_str("{\"seq\":");
-    s.push_str(&r.seq.to_string());
-    s.push_str(",\"ts_ns\":");
-    s.push_str(&r.ts_ns.to_string());
-    s.push_str(",\"ts\":\"");
-    s.push_str(&format_iso(r.ts_ns));
-    s.push_str("\",\"kind\":\"");
-    s.push_str(r.kind.as_str());
-    s.push_str("\",\"level\":\"");
-    s.push_str(r.level.as_str());
-    s.push_str("\",\"phase\":\"");
-    s.push_str(r.phase.as_str());
-    s.push_str("\",\"action\":\"");
-    crate::json::escape_into(s, &r.action);
-    s.push_str("\",\"message\":\"");
-    crate::json::escape_into(s, &r.message);
-    s.push_str("\",\"fields\":");
-    if crate::json::looks_like_object(&r.fields) {
-        crate::json::push_object_single_line(s, &r.fields);
-    } else {
-        s.push_str("{\"_raw\":\"");
-        crate::json::escape_into(s, &r.fields);
-        s.push_str("\"}");
-    }
-    s.push_str(",\"session\":\"");
-    crate::json::escape_into(s, &r.session);
-    s.push_str("\",\"file\":\"");
-    crate::json::escape_into(s, &r.file);
-    s.push_str("\",\"line\":");
-    s.push_str(&r.line.to_string());
-    s.push_str(",\"thread\":");
-    s.push_str(&r.thread_id.to_string());
-    s.push_str(",\"duration_ns\":");
-    s.push_str(&r.duration_ns.to_string());
-    s.push('}');
-}
-
 fn contains_ci(hay: &str, needle: &str) -> bool {
     let h = hay.as_bytes();
     let n = needle.as_bytes();
@@ -160,20 +124,20 @@ fn contains_ci(hay: &str, needle: &str) -> bool {
     false
 }
 
-pub(crate) struct Matcher<'a> {
+pub struct Matcher<'a> {
     q: &'a Query,
     needle: String,
 }
 
 impl<'a> Matcher<'a> {
-    pub(crate) fn new(q: &'a Query) -> Self {
+    pub fn new(q: &'a Query) -> Self {
         Matcher {
             q,
             needle: q.keyword.to_ascii_lowercase(),
         }
     }
 
-    pub(crate) fn matches(&self, r: &Record) -> bool {
+    pub fn matches(&self, r: &Record) -> bool {
         if let Some(k) = self.q.kind {
             if r.kind != k {
                 return false;
@@ -214,7 +178,7 @@ impl<'a> Matcher<'a> {
 }
 
 /// Hard cap on records decoded for one page. MCP `triage` scans up to 10000.
-pub(crate) const MAX_PAGE_LIMIT: usize = 10_000;
+pub const MAX_PAGE_LIMIT: usize = 10_000;
 
 pub fn query(dir: &Path, q: &Query) -> std::io::Result<Page> {
     match q.order {
@@ -401,7 +365,7 @@ fn query_newest(dir: &Path, q: &Query) -> std::io::Result<Page> {
 }
 
 fn scan_segment(
-    seg: &crate::reader::SegmentInfo,
+    seg: &eglc_reader::SegmentInfo,
     len: u64,
     matcher: &Matcher,
     bound: Option<&RevBound>,
@@ -421,5 +385,5 @@ fn scan_segment(
 }
 
 pub fn stats(dir: &Path, dropped: u64) -> std::io::Result<Stats> {
-    crate::reader::collect_stats(dir, dropped)
+    eglc_reader::collect_stats(dir, dropped)
 }

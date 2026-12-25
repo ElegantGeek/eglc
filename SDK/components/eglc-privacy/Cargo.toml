@@ -1,0 +1,11 @@
+[package]
+name = "eglc-privacy"
+version = "0.16.0"
+edition = "2021"
+license = "MIT"
+authors = ["ElegantGeek"]
+repository = "https://github.com/ElegantGeek/eglc"
+publish = false
+
+[dependencies]
+eglc-json = { path = "../eglc-json" }
