@@ -1,27 +1,29 @@
 #![forbid(unsafe_code)]
-//! EGLC core runtime facade: Config, Core, Session, Op, support bundles and
-//! lifecycle hooks wired to the storage/query/export components.
+//! EGLC core runtime: `Config`, `Core`, logging methods, health, query/export
+//! entry points and optional `log` / panic hooks.
 
-use eglc_crash::CrashWriter;
-use eglc_export::{export_file_name, sanitize_project};
-use eglc_format::validate_record;
-use eglc_model::{Kind, Level, Phase, Record};
-use eglc_query::{Order, Page, Query};
-use eglc_reader::Stats;
-use eglc_sink::{Counters, Sink};
-use eglc_time::now_ns;
-use eglc_writer::{FsyncPolicy, Writer};
+use eglc_export::export as export_to_file;
+use eglc_query::{Page, Query};
+use eglc_storage::format::validate_record;
+use eglc_storage::reader::Stats;
+use eglc_storage::sink::{Counters, Failure, Sink};
+use eglc_storage::time::now_ns;
+use eglc_storage::writer::{FsyncPolicy, Writer};
+use eglc_storage::{Level, Record};
 
-use std::borrow::Cow;
-use std::cell::RefCell;
 use std::fs;
 use std::io;
 use std::panic::Location;
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
-use std::sync::Once;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+#[cfg(feature = "panic-hook")]
+use std::sync::{Mutex, Once};
+
+#[cfg(feature = "panic-hook")]
+mod panic_sink;
+#[cfg(feature = "panic-hook")]
+use panic_sink::CrashWriter;
 
 static NEXT_TID: AtomicU64 = AtomicU64::new(1);
 thread_local! {
@@ -30,28 +32,6 @@ thread_local! {
 
 fn thread_id() -> u64 {
     TID.with(|v| *v)
-}
-
-static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
-thread_local! {
-    static SESSION_STACK: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-}
-
-fn current_session() -> Option<String> {
-    SESSION_STACK.with(|stack| stack.borrow().last().cloned())
-}
-
-fn push_session(id: &str) {
-    SESSION_STACK.with(|stack| stack.borrow_mut().push(id.to_string()));
-}
-
-fn pop_session(id: &str) {
-    SESSION_STACK.with(|stack| {
-        let mut stack = stack.borrow_mut();
-        if let Some(pos) = stack.iter().rposition(|item| item == id) {
-            stack.remove(pos);
-        }
-    });
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -68,49 +48,6 @@ pub struct Health {
     pub last_failure_ns: u64,
 }
 
-/// Stable error taxonomy for diagnostics. Never includes the error message,
-/// which can contain user data, URLs, or credentials.
-pub fn error_reason(error: &(dyn std::error::Error + 'static)) -> &'static str {
-    let mut current: Option<&(dyn std::error::Error + 'static)> = Some(error);
-    while let Some(err) = current {
-        if let Some(io_error) = err.downcast_ref::<io::Error>() {
-            return match io_error.kind() {
-                io::ErrorKind::NotFound => "not_found",
-                io::ErrorKind::PermissionDenied => "permission_denied",
-                io::ErrorKind::ConnectionRefused => "connection_refused",
-                io::ErrorKind::ConnectionReset => "connection_reset",
-                io::ErrorKind::ConnectionAborted => "connection_aborted",
-                io::ErrorKind::NotConnected => "not_connected",
-                io::ErrorKind::AddrInUse => "addr_in_use",
-                io::ErrorKind::AddrNotAvailable => "addr_not_available",
-                io::ErrorKind::BrokenPipe => "broken_pipe",
-                io::ErrorKind::AlreadyExists => "already_exists",
-                io::ErrorKind::WouldBlock => "would_block",
-                io::ErrorKind::InvalidInput => "invalid_input",
-                io::ErrorKind::InvalidData => "invalid_data",
-                io::ErrorKind::TimedOut => "timed_out",
-                io::ErrorKind::WriteZero => "write_zero",
-                io::ErrorKind::Interrupted => "interrupted",
-                io::ErrorKind::Unsupported => "unsupported",
-                io::ErrorKind::UnexpectedEof => "unexpected_eof",
-                io::ErrorKind::OutOfMemory => "out_of_memory",
-                _ => "io_error",
-            };
-        }
-        current = err.source();
-    }
-    "error"
-}
-
-#[derive(Clone, Debug)]
-pub struct SupportBundle {
-    pub dir: PathBuf,
-    pub log_path: PathBuf,
-    pub environment_path: PathBuf,
-    pub scope_path: PathBuf,
-    pub records: u64,
-}
-
 /// Everything the core needs to know about where and how to store logs.
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -118,8 +55,6 @@ pub struct Config {
     pub dir: PathBuf,
     /// Short identifier, sanitised into the file name. Keep it stable per app.
     pub app_id: String,
-    /// Host application version, included only in the support environment report.
-    pub app_version: String,
     /// Distinguishes processes of the same app (`main`, `push`, `:remote`).
     pub process_tag: String,
     /// Rotate when a segment grows past this size. Default 8 MiB.
@@ -131,19 +66,14 @@ pub struct Config {
     /// Total byte budget across segments. 0 = disabled. Default 64 MiB.
     pub max_total_bytes: u64,
     pub fsync: FsyncPolicy,
-    /// Diagnostics below this level are dropped before formatting.
-    pub min_diag_level: Level,
-    /// Master switches, useful when an SDK user wants audit-only mode.
-    pub enable_event: bool,
-    pub enable_diag: bool,
+    /// Records below this level are dropped before writing.
+    pub min_level: Level,
     /// Mirror records to stderr. Handy during integration, off in production.
     pub console: bool,
-    /// Local UTC offset hint for the platform UI. Exports stay UTC ISO-8601.
-    pub tz_offset_min: i32,
     /// Bounded writer queue. 0 = write on the caller thread synchronously
-    /// (the default, so audit records are never silently dropped). Set a
-    /// positive capacity to opt into background writing; overflow is counted
-    /// in `Core::health()`.
+    /// (the default, so records are never silently dropped). Set a positive
+    /// capacity to opt into background writing; overflow is counted in
+    /// `Core::health()`.
     pub queue_capacity: usize,
 }
 
@@ -152,18 +82,14 @@ impl Default for Config {
         Config {
             dir: PathBuf::from("logs"),
             app_id: "app".to_string(),
-            app_version: "unknown".to_string(),
             process_tag: "main".to_string(),
             max_file_bytes: 8 * 1024 * 1024,
             max_files: 8,
             max_age_days: 0,
             max_total_bytes: 64 * 1024 * 1024,
             fsync: FsyncPolicy::Batched,
-            min_diag_level: Level::Info,
-            enable_event: true,
-            enable_diag: true,
+            min_level: Level::Info,
             console: false,
-            tz_offset_min: 480,
             queue_capacity: 0,
         }
     }
@@ -173,9 +99,10 @@ struct Inner {
     cfg: Config,
     sink: Sink,
     counters: Arc<Counters>,
+    #[cfg(feature = "panic-hook")]
     crash: Mutex<CrashWriter>,
     seq: AtomicU64,
-    min_diag: AtomicU8,
+    min_level: AtomicU8,
 }
 
 impl Inner {
@@ -186,52 +113,34 @@ impl Inner {
     fn write(&self, rec: &Record) -> io::Result<()> {
         if self.cfg.console {
             eprintln!(
-                "[{}] {}{} {} {}",
+                "[{}] {} {}",
                 rec.level.label().trim(),
-                rec.kind.as_str(),
-                if rec.phase == Phase::None {
-                    String::new()
-                } else {
-                    format!("/{}", rec.phase)
-                },
-                rec.action,
+                rec.target,
                 rec.message
             );
         }
-        // Reject records that the v2 frame cannot represent before enqueueing;
+        // Reject records that the frame cannot represent before enqueueing;
         // async callers must get the same InvalidInput result as sync callers.
         if let Err(error) = validate_record(rec) {
-            self.counters.reject(eglc_sink::Failure::Rejected);
+            self.counters.reject(Failure::Rejected);
             return Err(error);
         }
-        // Fill the correlation id from the current thread's session guard.
-        // Explicit ids (session start/end and caller-built records) win.
-        let rec = if rec.session.is_empty() {
-            match current_session() {
-                Some(session) => Cow::Owned(Record {
-                    session,
-                    ..rec.clone()
-                }),
-                None => Cow::Borrowed(rec),
-            }
-        } else {
-            Cow::Borrowed(rec)
-        };
-        self.sink.write(&rec, &self.counters)
+        self.sink.write(rec, &self.counters)
     }
 
     fn flush(&self) -> io::Result<()> {
         self.sink.flush()
     }
 
+    #[cfg(feature = "panic-hook")]
     fn crash_write(&self, rec: &Record) {
         let mut crash = self.crash.lock().unwrap_or_else(|e| e.into_inner());
         if crash.write(rec).is_err() {
-            self.counters.reject(eglc_sink::Failure::Io);
+            self.counters.reject(Failure::Io);
         }
     }
 
-    fn diag_at(
+    fn log_at(
         &self,
         level: Level,
         target: &str,
@@ -240,19 +149,14 @@ impl Inner {
         file: &str,
         line: u32,
     ) -> io::Result<()> {
-        if !self.cfg.enable_diag || (level as u8) < self.min_diag.load(Ordering::Relaxed) {
+        if (level as u8) < self.min_level.load(Ordering::Relaxed) {
             return Ok(());
         }
         let rec = Record {
             seq: self.next_seq(),
             ts_ns: now_ns(),
-            kind: Kind::Diag,
             level,
-            phase: Phase::None,
-            thread_id: thread_id(),
-            line,
-            duration_ns: 0,
-            action: target.to_string(),
+            target: target.to_string(),
             message: message.to_string(),
             fields: if fields.is_empty() {
                 "{}".to_string()
@@ -260,29 +164,10 @@ impl Inner {
                 fields.to_string()
             },
             file: file.to_string(),
-            session: String::new(),
+            line,
+            thread_id: thread_id(),
         };
         self.write(&rec)
-    }
-}
-
-/// Candidate `n` for a same-second export (`n == 1` is the canonical name,
-/// `n >= 2` appends `-<n>`). The name is only a proposal: callers must claim
-/// it atomically (`create_new` / `create_dir`) and move to the next candidate
-/// on `AlreadyExists`, so concurrent exports never share a path.
-pub(crate) fn export_candidate(dir: &std::path::Path, base: &str, n: u64) -> PathBuf {
-    if n <= 1 {
-        return dir.join(base);
-    }
-    let stem = base.strip_suffix(".jsonl").unwrap_or(base);
-    dir.join(format!("{stem}-{n}.jsonl"))
-}
-
-fn bundle_candidate(dir: &std::path::Path, base: &str, n: u64) -> PathBuf {
-    if n <= 1 {
-        dir.join(base)
-    } else {
-        dir.join(format!("{base}-{n}"))
     }
 }
 
@@ -292,96 +177,9 @@ pub struct Core {
     inner: Arc<Inner>,
 }
 
-/// Thread-bound diagnostic session. While it is alive, every event/diag written
-/// on this thread carries a stable `session` id. Drop logs `session.end`; use
-/// `finish()` when the caller wants the write result.
-///
-/// A session is deliberately not `Send`: it lives on the thread whose stack it
-/// updates, matching the thread-local scope.
-pub struct Session {
-    core: Core,
-    id: String,
-    start_ns: u64,
-    file: &'static str,
-    line: u32,
-    done: bool,
-    _not_send: std::marker::PhantomData<Rc<()>>,
-}
-
-impl Session {
-    fn new(core: Core, label: &str, file: &'static str, line: u32) -> Session {
-        let id = format!(
-            "s-{:x}-{:x}",
-            now_ns(),
-            NEXT_SESSION.fetch_add(1, Ordering::Relaxed)
-        );
-        push_session(&id);
-        let start_ns = now_ns();
-        if core.inner.cfg.enable_event {
-            let mut rec = Record::new_event("session.start", Phase::Start, label, "{}");
-            rec.session = id.clone();
-            rec.ts_ns = start_ns;
-            rec.seq = core.inner.next_seq();
-            rec.thread_id = thread_id();
-            rec.file = file.to_string();
-            rec.line = line;
-            let _ = core.inner.write(&rec);
-        }
-        Session {
-            core,
-            id,
-            start_ns,
-            file,
-            line,
-            done: false,
-            _not_send: std::marker::PhantomData,
-        }
-    }
-
-    pub fn id(&self) -> &str {
-        &self.id
-    }
-
-    /// Writes `session.end` and returns the write result. Dropping without
-    /// calling this still writes the record best-effort.
-    pub fn finish(mut self) -> io::Result<()> {
-        self.end("ok")
-    }
-
-    fn end(&mut self, reason: &str) -> io::Result<()> {
-        if self.done {
-            return Ok(());
-        }
-        self.done = true;
-        if !self.core.inner.cfg.enable_event {
-            pop_session(&self.id);
-            return Ok(());
-        }
-        let mut rec = Record::new_event("session.end", Phase::End, reason, "{}");
-        rec.session = self.id.clone();
-        rec.ts_ns = now_ns();
-        rec.seq = self.core.inner.next_seq();
-        rec.thread_id = thread_id();
-        rec.file = self.file.to_string();
-        rec.line = self.line;
-        rec.duration_ns = rec.ts_ns.saturating_sub(self.start_ns);
-        let result = self.core.inner.write(&rec);
-        pop_session(&self.id);
-        result
-    }
-}
-
-impl Drop for Session {
-    fn drop(&mut self) {
-        if !self.done {
-            let _ = self.end("auto");
-        }
-    }
-}
-
-// Weak, not Arc: installing a panic hook must not keep the writer and its
-// background thread alive after the host drops the last Core.
+#[cfg(feature = "panic-hook")]
 static PANIC_SINK: Mutex<Option<std::sync::Weak<Inner>>> = Mutex::new(None);
+#[cfg(feature = "panic-hook")]
 static PANIC_HOOK: Once = Once::new();
 
 impl Core {
@@ -399,16 +197,18 @@ impl Core {
         )?;
         let counters = Arc::new(Counters::new());
         let sink = Sink::new(writer, cfg.queue_capacity, Arc::clone(&counters))?;
+        #[cfg(feature = "panic-hook")]
         let crash = CrashWriter::new(cfg.dir.clone(), cfg.app_id.clone(), cfg.process_tag.clone());
-        let min = cfg.min_diag_level as u8;
+        let min = cfg.min_level as u8;
         Ok(Core {
             inner: Arc::new(Inner {
                 cfg,
                 sink,
                 counters,
+                #[cfg(feature = "panic-hook")]
                 crash: Mutex::new(crash),
                 seq: AtomicU64::new(now_ns() / 1000),
-                min_diag: AtomicU8::new(min),
+                min_level: AtomicU8::new(min),
             }),
         })
     }
@@ -421,19 +221,6 @@ impl Core {
         &self.inner.cfg
     }
 
-    /// Opens a thread-local diagnostic session. All records written on this
-    /// thread while the guard is alive carry the same `session` id.
-    #[track_caller]
-    pub fn start_session(&self, label: &str) -> Session {
-        let loc = Location::caller();
-        Session::new(self.clone(), label, loc.file(), loc.line())
-    }
-
-    /// The active session id on the calling thread, if any.
-    pub fn current_session(&self) -> Option<String> {
-        current_session()
-    }
-
     pub fn health(&self) -> Health {
         Health {
             queued: self.inner.counters.queued(),
@@ -444,115 +231,15 @@ impl Core {
         }
     }
 
-    /// A plain-text host report suitable for a support ticket. Contains no
-    /// record contents and no caller field values.
-    pub fn environment(&self) -> io::Result<String> {
-        let stats = self.stats()?;
-        let health = self.health();
-        let mut out = String::new();
-        out.push_str(&format!(
-            "EGLC {}\napp: {} {}\nprocess: {}\nhost: {} {}\nos: {} {}\npid: {}\n",
-            env!("CARGO_PKG_VERSION"),
-            self.inner.cfg.app_id,
-            self.inner.cfg.app_version,
-            self.inner.cfg.process_tag,
-            std::env::consts::OS,
-            std::env::consts::ARCH,
-            std::env::consts::FAMILY,
-            std::env::consts::ARCH,
-            std::process::id()
-        ));
-        out.push_str(&format!(
-            "dir: {}\nmax_file_bytes: {}\nmax_files: {}\nmax_age_days: {}\nmax_total_bytes: {}\nqueue_capacity: {}\nwriter: {}\n",
-            self.inner.cfg.dir.display(),
-            self.inner.cfg.max_file_bytes,
-            self.inner.cfg.max_files,
-            self.inner.cfg.max_age_days,
-            self.inner.cfg.max_total_bytes,
-            self.inner.cfg.queue_capacity,
-            if self.inner.sink.is_async() { "async" } else { "sync" }
-        ));
-        out.push_str(&format!(
-            "records: {}\nbytes: {}\nsegments: {}\noldest_ns: {}\nnewest_ns: {}\n",
-            stats.records, stats.bytes, stats.segments, stats.oldest_ns, stats.newest_ns
-        ));
-        out.push_str(&format!(
-            "health: queued={} dropped={} failed_writes={} last_failure={} last_failure_ns={}\n",
-            health.queued,
-            health.dropped,
-            health.failed_writes,
-            health.last_failure,
-            health.last_failure_ns
-        ));
-        Ok(out)
-    }
-
-    /// Records a business/audit event. `fields` must be a JSON object string
+    /// Logs a structured record. `fields` must be a JSON object string
     /// (`"{}"` when there is nothing extra); the core stores it verbatim.
     #[track_caller]
-    pub fn event(&self, action: &str, phase: Phase, message: &str, fields: &str) -> io::Result<()> {
-        if !self.inner.cfg.enable_event {
-            return Ok(());
-        }
+    pub fn log(&self, level: Level, target: &str, message: &str, fields: &str) -> io::Result<()> {
         let loc = Location::caller();
-        self.event_at(action, phase, message, fields, loc.file(), loc.line())
+        self.log_at(level, target, message, fields, loc.file(), loc.line())
     }
 
-    pub fn event_at(
-        &self,
-        action: &str,
-        phase: Phase,
-        message: &str,
-        fields: &str,
-        file: &str,
-        line: u32,
-    ) -> io::Result<()> {
-        if !self.inner.cfg.enable_event {
-            return Ok(());
-        }
-        let mut rec = Record::new_event(action, phase, message, fields);
-        rec.seq = self.inner.next_seq();
-        rec.ts_ns = now_ns();
-        rec.thread_id = thread_id();
-        rec.file = file.to_string();
-        rec.line = line;
-        self.inner.write(&rec)
-    }
-
-    /// Starts a paired operation. The returned guard logs `end` on `finish()`
-    /// or on drop, including the measured duration.
-    #[track_caller]
-    pub fn begin(&self, action: &str, fields: &str) -> Op {
-        let loc = Location::caller();
-        let start_ns = now_ns();
-        if self.inner.cfg.enable_event {
-            let mut rec = Record::new_event(action, Phase::Start, "", fields);
-            rec.seq = self.inner.next_seq();
-            rec.ts_ns = start_ns;
-            rec.thread_id = thread_id();
-            rec.file = loc.file().to_string();
-            rec.line = loc.line();
-            let _ = self.inner.write(&rec);
-        }
-        Op {
-            inner: Arc::clone(&self.inner),
-            action: action.to_string(),
-            session: current_session().unwrap_or_default(),
-            start_ns,
-            file: loc.file(),
-            line: loc.line(),
-            done: false,
-        }
-    }
-
-    #[track_caller]
-    pub fn diag(&self, level: Level, target: &str, message: &str, fields: &str) -> io::Result<()> {
-        let loc = Location::caller();
-        self.inner
-            .diag_at(level, target, message, fields, loc.file(), loc.line())
-    }
-
-    pub fn diag_at(
+    pub fn log_at(
         &self,
         level: Level,
         target: &str,
@@ -562,20 +249,37 @@ impl Core {
         line: u32,
     ) -> io::Result<()> {
         self.inner
-            .diag_at(level, target, message, fields, file, line)
+            .log_at(level, target, message, fields, file, line)
     }
 
-    /// Writes a diagnostic with a stable error taxonomy instead of the error's
-    /// message. Hosts can log failures without leaking URLs or credentials.
-    pub fn diag_error(
-        &self,
-        level: Level,
-        target: &str,
-        message: &str,
-        error: &(dyn std::error::Error + 'static),
-    ) -> io::Result<()> {
-        let fields = format!(r#"{{"reason":"{}"}}"#, error_reason(error));
-        self.diag(level, target, message, &fields)
+    #[track_caller]
+    pub fn trace(&self, target: &str, message: &str, fields: &str) -> io::Result<()> {
+        self.log(Level::Trace, target, message, fields)
+    }
+
+    #[track_caller]
+    pub fn debug(&self, target: &str, message: &str, fields: &str) -> io::Result<()> {
+        self.log(Level::Debug, target, message, fields)
+    }
+
+    #[track_caller]
+    pub fn info(&self, target: &str, message: &str, fields: &str) -> io::Result<()> {
+        self.log(Level::Info, target, message, fields)
+    }
+
+    #[track_caller]
+    pub fn warn(&self, target: &str, message: &str, fields: &str) -> io::Result<()> {
+        self.log(Level::Warn, target, message, fields)
+    }
+
+    #[track_caller]
+    pub fn error(&self, target: &str, message: &str, fields: &str) -> io::Result<()> {
+        self.log(Level::Error, target, message, fields)
+    }
+
+    #[track_caller]
+    pub fn fatal(&self, target: &str, message: &str, fields: &str) -> io::Result<()> {
+        self.log(Level::Fatal, target, message, fields)
     }
 
     pub fn flush(&self) -> io::Result<()> {
@@ -599,93 +303,10 @@ impl Core {
         eglc_query::query(&self.inner.cfg.dir, q)
     }
 
+    /// Streams matches to `out_path` as JSONL.
     pub fn export(&self, q: &Query, out_path: &std::path::Path) -> io::Result<u64> {
         self.inner.flush()?;
-        eglc_export::export(&self.inner.cfg.dir, q, out_path)
-    }
-
-    /// Exports JSONL into the component default: `<Config.dir>/exports`, using
-    /// the canonical `<host>-<YYYYMMDD>-<HHMMSS>.jsonl` name.
-    pub fn export_default(&self, q: &Query, host: &str) -> io::Result<(PathBuf, u64)> {
-        let export_dir = self.inner.cfg.dir.join("exports");
-        self.export_named(q, &export_dir, host)
-    }
-
-    /// Exports JSONL into `export_dir` using the canonical
-    /// `<host>-<YYYYMMDD>-<HHMMSS>.jsonl` name. Returns the written path and
-    /// record count. The directory is created if missing.
-    pub fn export_named(
-        &self,
-        q: &Query,
-        export_dir: &std::path::Path,
-        host: &str,
-    ) -> io::Result<(PathBuf, u64)> {
-        fs::create_dir_all(export_dir)?;
-        self.inner.flush()?;
-        let base = export_file_name(host, now_ns(), self.inner.cfg.tz_offset_min);
-        for n in 1u64.. {
-            let path = export_candidate(export_dir, &base, n);
-            match eglc_export::export_new(&self.inner.cfg.dir, q, &path) {
-                Ok(count) => return Ok((path, count)),
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-                Err(e) => return Err(e),
-            }
-        }
-        unreachable!("u64 candidate names are never exhausted")
-    }
-
-    /// Creates a support directory with `logs.jsonl`, `environment.txt` and a
-    /// privacy-safe `scope.txt`. The directory layout mirrors a support archive
-    /// without adding a zip dependency to the crate.
-    pub fn export_bundle(
-        &self,
-        q: &Query,
-        out_dir: &std::path::Path,
-        host: &str,
-    ) -> io::Result<SupportBundle> {
-        fs::create_dir_all(out_dir)?;
-        let stamp = eglc_time::format_local_compact(now_ns(), self.inner.cfg.tz_offset_min);
-        let base = format!("{}-support-{}", sanitize_project(host), stamp);
-        let mut n = 1u64;
-        let dir = loop {
-            let candidate = bundle_candidate(out_dir, &base, n);
-            match fs::create_dir(&candidate) {
-                Ok(()) => break candidate,
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => n += 1,
-                Err(e) => return Err(e),
-            }
-        };
-
-        let log_path = dir.join("logs.jsonl");
-        let records = self.export(q, &log_path)?;
-
-        let environment_path = dir.join("environment.txt");
-        fs::write(&environment_path, self.environment()?)?;
-
-        let scope_path = dir.join("scope.txt");
-        fs::write(
-            &scope_path,
-            format!(
-                "since: {}\nuntil: {}\nkind: {}\nlevel_min: {}\nlevel_max: {}\naction_prefix: {}\nkeyword_filter: {}\nsession: {}\norder: {}\n",
-                if q.from_ns == 0 { "all".to_string() } else { q.from_ns.to_string() },
-                if q.to_ns == 0 { "all".to_string() } else { q.to_ns.to_string() },
-                q.kind.map(|k| k.as_str()).unwrap_or("all"),
-                q.min_level.map(|l| l.as_str()).unwrap_or("all"),
-                q.max_level.map(|l| l.as_str()).unwrap_or("all"),
-                if q.action_prefix.is_empty() { "all" } else { q.action_prefix.as_str() },
-                !q.keyword.is_empty(),
-                q.session.as_deref().unwrap_or("all"),
-                match q.order { Order::OldestFirst => "oldest", Order::NewestFirst => "newest" }
-            ),
-        )?;
-
-        Ok(SupportBundle {
-            dir,
-            log_path,
-            environment_path,
-            scope_path,
-            records,
-        })
+        export_to_file(&self.inner.cfg.dir, q, out_path)
     }
 
     pub fn stats(&self) -> io::Result<Stats> {
@@ -703,6 +324,7 @@ impl Core {
         };
         // The crash sink must not keep writing to an inode that was just
         // unlinked by clear_all().
+        #[cfg(feature = "panic-hook")]
         self.inner
             .crash
             .lock()
@@ -711,10 +333,9 @@ impl Core {
         Ok(removed)
     }
 
-    /// Installs a process-wide panic hook that writes a `panic` diagnostic at
-    /// Fatal level before delegating to the previous hook. The most recent core
-    /// wins; calling it twice does not stack hooks. It never waits on the normal
-    /// writer: fatal records go through a dedicated crash sink.
+    /// Installs a process-wide panic hook that writes a `panic` record at Fatal
+    /// level before delegating to the previous hook. Requires feature `panic-hook`.
+    #[cfg(feature = "panic-hook")]
     pub fn install_panic_hook(&self) {
         *PANIC_SINK.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::downgrade(&self.inner));
         PANIC_HOOK.call_once(|| {
@@ -733,21 +354,12 @@ impl Core {
                         .or_else(|| info.payload().downcast_ref::<String>().cloned())
                         .unwrap_or_else(|| "panic".to_string());
                     let loc = info.location();
-                    let rec = Record {
-                        seq: inner.next_seq(),
-                        ts_ns: now_ns(),
-                        kind: Kind::Diag,
-                        level: Level::Fatal,
-                        phase: Phase::None,
-                        thread_id: thread_id(),
-                        line: loc.map(|l| l.line()).unwrap_or(0),
-                        duration_ns: 0,
-                        action: "panic".to_string(),
-                        message: msg,
-                        fields: "{}".to_string(),
-                        file: loc.map(|l| l.file().to_string()).unwrap_or_default(),
-                        session: current_session().unwrap_or_default(),
-                    };
+                    let mut rec = Record::new(Level::Fatal, "panic", &msg, "{}");
+                    rec.seq = inner.next_seq();
+                    rec.ts_ns = now_ns();
+                    rec.thread_id = thread_id();
+                    rec.file = loc.map(|l| l.file().to_string()).unwrap_or_default();
+                    rec.line = loc.map(|l| l.line()).unwrap_or(0);
                     inner.crash_write(&rec);
                 }
                 prev(info);
@@ -755,17 +367,16 @@ impl Core {
         });
     }
 
-    pub fn set_min_diag_level(&self, level: Level) {
-        self.inner.min_diag.store(level as u8, Ordering::Relaxed);
+    pub fn set_min_level(&self, level: Level) {
+        self.inner.min_level.store(level as u8, Ordering::Relaxed);
     }
 
-    pub fn min_diag_level(&self) -> Level {
-        Level::from_u8(self.inner.min_diag.load(Ordering::Relaxed))
+    pub fn min_level(&self) -> Level {
+        Level::from_u8(self.inner.min_level.load(Ordering::Relaxed))
     }
 
     /// Installs a `log` facade bridge so third-party Rust crates write into the
-    /// diagnostic stream. Fails if the host process already installed a logger —
-    /// callers should treat that as "degrade to own sinks", not as fatal.
+    /// same stream. Requires feature `log-bridge`.
     #[cfg(feature = "log-bridge")]
     pub fn install_log_bridge(&self) -> Result<(), log::SetLoggerError> {
         fn bridge_level(level: log::Level) -> Level {
@@ -783,8 +394,7 @@ impl Core {
         impl log::Log for Bridge {
             fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {
                 let level = bridge_level(metadata.level());
-                self.inner.cfg.enable_diag
-                    && (level as u8) >= self.inner.min_diag.load(Ordering::Relaxed)
+                (level as u8) >= self.inner.min_level.load(Ordering::Relaxed)
             }
             fn log(&self, record: &log::Record<'_>) {
                 if !self.enabled(record.metadata()) {
@@ -792,7 +402,7 @@ impl Core {
                 }
                 let level = bridge_level(record.level());
                 let message = record.args().to_string();
-                let _ = self.inner.diag_at(
+                let _ = self.inner.log_at(
                     level,
                     record.target(),
                     &message,
@@ -812,72 +422,41 @@ impl Core {
         Ok(())
     }
 }
-
-/// Paired-operation guard. Dropping it without calling `finish()` still writes
-/// an `end` record, so a forgotten call cannot produce an orphaned `start`.
-pub struct Op {
-    inner: Arc<Inner>,
-    action: String,
-    session: String,
-    start_ns: u64,
-    file: &'static str,
-    line: u32,
-    done: bool,
-}
-
-impl Op {
-    pub fn action(&self) -> &str {
-        &self.action
-    }
-
-    pub fn finish(mut self) {
-        self.end(Phase::End, "ok", "{}");
-    }
-
-    pub fn finish_with(mut self, message: &str, fields: &str) {
-        self.end(Phase::End, message, fields);
-    }
-
-    pub fn fail(mut self, message: &str) {
-        self.end(Phase::Fail, message, "{}");
-    }
-
-    fn end(&mut self, phase: Phase, message: &str, fields: &str) {
-        if self.done {
-            return;
-        }
-        self.done = true;
-        if !self.inner.cfg.enable_event {
-            return;
-        }
-        let mut rec = Record::new_event(&self.action, phase, message, fields);
-        rec.ts_ns = now_ns();
-        rec.seq = self.inner.next_seq();
-        rec.thread_id = thread_id();
-        rec.file = self.file.to_string();
-        rec.line = self.line;
-        rec.session = self.session.clone();
-        rec.duration_ns = rec.ts_ns.saturating_sub(self.start_ns);
-        let _ = self.inner.write(&rec);
-    }
-}
-
-impl Drop for Op {
-    fn drop(&mut self) {
-        if !self.done {
-            self.end(Phase::End, "auto", "{}");
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use eglc_query::Order;
 
     fn tmp(name: &str) -> PathBuf {
         let p = std::env::temp_dir().join(format!("eglc-test-{}-{}", name, std::process::id()));
         let _ = fs::remove_dir_all(&p);
         p
+    }
+
+    fn newest_pages(core: &Core, page: usize) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut cursor = None;
+        loop {
+            let p = core
+                .query(&Query {
+                    limit: page,
+                    order: Order::NewestFirst,
+                    cursor,
+                    ..Query::default()
+                })
+                .unwrap();
+            if p.items.is_empty() {
+                break;
+            }
+            for r in &p.items {
+                out.push(r.message.clone());
+            }
+            if !p.has_more {
+                break;
+            }
+            cursor = p.next_cursor;
+        }
+        out
     }
 
     #[test]
@@ -889,27 +468,27 @@ mod tests {
             ..Config::default()
         })
         .unwrap();
-        core.event("app.start", Phase::Start, "boot", "{}").unwrap();
-        core.event(
-            "screen.open",
-            Phase::Start,
+        core.log(Level::Info, "app.start", "boot", "{}").unwrap();
+        core.log(Level::Info, "screen.open", "主界面", r#"{"screen":"Main"}"#)
+            .unwrap();
+        core.log(
+            Level::Info,
+            "screen.close",
             "主界面",
             r#"{"screen":"Main"}"#,
         )
         .unwrap();
-        core.event("screen.close", Phase::End, "主界面", r#"{"screen":"Main"}"#)
-            .unwrap();
-        core.event("app.exit", Phase::End, "bye", "{}").unwrap();
+        core.log(Level::Info, "app.exit", "bye", "{}").unwrap();
         core.flush().unwrap();
 
         let page = core.query(&Query::default()).unwrap();
         assert_eq!(page.items.len(), 4);
-        assert_eq!(page.items[1].action, "screen.open");
+        assert_eq!(page.items[1].target, "screen.open");
         assert_eq!(page.items[1].fields, r#"{"screen":"Main"}"#);
 
         let page = core
             .query(&Query {
-                action_prefix: "screen.".into(),
+                target_prefix: "screen.".into(),
                 ..Query::default()
             })
             .unwrap();
@@ -939,7 +518,7 @@ mod tests {
         })
         .unwrap();
         for i in 0..25 {
-            core.event("item.click", Phase::Info, &format!("item {}", i), "{}")
+            core.log(Level::Info, "item.click", &format!("item {}", i), "{}")
                 .unwrap();
         }
         core.flush().unwrap();
@@ -966,33 +545,6 @@ mod tests {
     }
 
     #[test]
-    fn op_guard_records_duration() {
-        let dir = tmp("op");
-        let core = Core::open(Config {
-            dir: dir.clone(),
-            app_id: "t".into(),
-            ..Config::default()
-        })
-        .unwrap();
-        {
-            let op = core.begin("file.save", r#"{"path":"/a"}"#);
-            std::thread::sleep(std::time::Duration::from_millis(5));
-            op.finish();
-        }
-        core.flush().unwrap();
-        let page = core
-            .query(&Query {
-                action_prefix: "file.save".into(),
-                ..Query::default()
-            })
-            .unwrap();
-        assert_eq!(page.items.len(), 2);
-        assert_eq!(page.items[0].phase, Phase::Start);
-        assert_eq!(page.items[1].phase, Phase::End);
-        assert!(page.items[1].duration_ns >= 5_000_000);
-    }
-
-    #[test]
     fn crash_tail_is_ignored() {
         let dir = tmp("tail");
         let core = Core::open(Config {
@@ -1001,12 +553,15 @@ mod tests {
             ..Config::default()
         })
         .unwrap();
-        core.event("a", Phase::Info, "one", "{}").unwrap();
+        core.log(Level::Info, "a", "one", "{}").unwrap();
         core.flush().unwrap();
         drop(core);
 
         // Append a truncated garbage frame, simulating a kill mid-write.
-        let seg = eglc_reader::list_segments(&dir).unwrap().pop().unwrap();
+        let seg = eglc_storage::reader::list_segments(&dir)
+            .unwrap()
+            .pop()
+            .unwrap();
         use std::io::Write;
         let mut f = fs::OpenOptions::new().append(true).open(&seg.path).unwrap();
         f.write_all(&[0x4C, 0x47, 0x43, 0x31, 1]).unwrap();
@@ -1017,7 +572,7 @@ mod tests {
             ..Config::default()
         })
         .unwrap();
-        core.event("b", Phase::Info, "two", "{}").unwrap();
+        core.log(Level::Info, "b", "two", "{}").unwrap();
         core.flush().unwrap();
         assert_eq!(core.query(&Query::default()).unwrap().items.len(), 2);
     }
@@ -1032,7 +587,7 @@ mod tests {
         })
         .unwrap();
         for i in 0..25 {
-            core.event("item.click", Phase::Info, &format!("item {}", i), "{}")
+            core.log(Level::Info, "item.click", &format!("item {}", i), "{}")
                 .unwrap();
         }
         core.flush().unwrap();
@@ -1085,9 +640,9 @@ mod tests {
         })
         .unwrap();
         for i in 0..600 {
-            core.event(
+            core.log(
+                Level::Info,
                 "pad",
-                Phase::Info,
                 &format!("{i} {}", "x".repeat(120)),
                 "{}",
             )
@@ -1096,7 +651,7 @@ mod tests {
         core.flush().unwrap();
         drop(core);
 
-        let segs = eglc_reader::list_segments(&dir).unwrap();
+        let segs = eglc_storage::reader::list_segments(&dir).unwrap();
         assert!(
             segs.len() >= 2,
             "expected at least 2 segments, got {}",
@@ -1116,9 +671,9 @@ mod tests {
         })
         .unwrap();
         for i in 0..600 {
-            core.event(
+            core.log(
+                Level::Info,
                 "pad",
-                Phase::Info,
                 &format!("{i} {}", "y".repeat(120)),
                 "{}",
             )
@@ -1140,7 +695,7 @@ mod tests {
             ..Config::default()
         })
         .unwrap();
-        core.event("bad.fields", Phase::Info, "truncated", "{oops")
+        core.log(Level::Info, "bad.fields", "truncated", "{oops")
             .unwrap();
         core.flush().unwrap();
         let page = core.query(&Query::default()).unwrap();
@@ -1153,6 +708,7 @@ mod tests {
         assert!(!json.contains("\"fields\":{oops"));
     }
 
+    #[cfg(feature = "panic-hook")]
     #[test]
     fn panic_hook_records_fatal() {
         let dir = tmp("panic");
@@ -1168,7 +724,6 @@ mod tests {
         core.flush().unwrap();
         let page = core
             .query(&Query {
-                kind: Some(Kind::Diag),
                 limit: 5,
                 ..Query::default()
             })
@@ -1176,34 +731,8 @@ mod tests {
         assert!(page
             .items
             .iter()
-            .any(|r| r.action == "panic" && r.message.contains("boom-42")));
+            .any(|r| r.target == "panic" && r.message.contains("boom-42")));
         assert!(page.items.iter().any(|r| r.level == Level::Fatal));
-    }
-
-    fn newest_pages(core: &Core, page: usize) -> Vec<String> {
-        let mut out = Vec::new();
-        let mut cursor = None;
-        loop {
-            let p = core
-                .query(&Query {
-                    limit: page,
-                    order: Order::NewestFirst,
-                    cursor,
-                    ..Query::default()
-                })
-                .unwrap();
-            if p.items.is_empty() {
-                break;
-            }
-            for r in &p.items {
-                out.push(r.message.clone());
-            }
-            if !p.has_more {
-                break;
-            }
-            cursor = p.next_cursor;
-        }
-        out
     }
 
     #[test]
@@ -1217,9 +746,9 @@ mod tests {
         })
         .unwrap();
         for i in 0..2000 {
-            core.event(
+            core.log(
+                Level::Info,
                 "item",
-                Phase::Info,
                 &format!("record {i} {}", "x".repeat(20)),
                 "{}",
             )
@@ -1257,7 +786,7 @@ mod tests {
         })
         .unwrap();
         for i in 0..300 {
-            core.event("item", Phase::Info, &format!("r{i}"), "{}")
+            core.log(Level::Info, "item", &format!("r{i}"), "{}")
                 .unwrap();
         }
         core.flush().unwrap();
@@ -1285,7 +814,7 @@ mod tests {
         })
         .unwrap();
         for i in 0..900 {
-            core.event("item", Phase::Info, &format!("r{i}"), "{}")
+            core.log(Level::Info, "item", &format!("r{i}"), "{}")
                 .unwrap();
         }
         core.flush().unwrap();
@@ -1323,11 +852,13 @@ mod tests {
         })
         .unwrap();
         for i in 0..100 {
-            core.event("item", Phase::Info, &format!("r{i}"), "{}")
+            core.log(Level::Info, "item", &format!("r{i}"), "{}")
                 .unwrap();
         }
         core.flush().unwrap();
-        assert!(!eglc_reader::list_segments(&dir).unwrap().is_empty());
+        assert!(!eglc_storage::reader::list_segments(&dir)
+            .unwrap()
+            .is_empty());
         assert!(std::fs::read_dir(&dir).unwrap().flatten().any(|e| e
             .path()
             .extension()
@@ -1335,7 +866,9 @@ mod tests {
             .unwrap_or(false)));
 
         core.clear(0).unwrap();
-        assert!(eglc_reader::list_segments(&dir).unwrap().is_empty());
+        assert!(eglc_storage::reader::list_segments(&dir)
+            .unwrap()
+            .is_empty());
         assert!(!std::fs::read_dir(&dir).unwrap().flatten().any(|e| {
             matches!(
                 e.path().extension().and_then(|x| x.to_str()),
@@ -1359,24 +892,24 @@ mod tests {
         .unwrap();
         for i in 0..800 {
             if i % 5 == 0 {
-                core.diag(Level::Info, "tick", &format!("d{i}"), "{}")
+                core.log(Level::Info, "tick", &format!("d{i}"), "{}")
                     .unwrap();
             }
-            core.event("item", Phase::Info, &format!("e{i}"), "{}")
+            core.log(Level::Info, "item", &format!("e{i}"), "{}")
                 .unwrap();
         }
         core.flush().unwrap();
 
         let page = core
             .query(&Query {
-                kind: Some(Kind::Diag),
+                target_prefix: "tick".into(),
                 limit: 50,
                 order: Order::NewestFirst,
                 ..Query::default()
             })
             .unwrap();
         assert_eq!(page.items.len(), 50);
-        assert!(page.items.iter().all(|r| r.kind == Kind::Diag));
+        assert!(page.items.iter().all(|r| r.target == "tick"));
         assert_eq!(page.items[0].message, "d795");
         assert_eq!(page.items[49].message, "d550");
     }
@@ -1393,9 +926,9 @@ mod tests {
         })
         .unwrap();
         for i in 0..2000 {
-            core.event(
+            core.log(
+                Level::Info,
                 "item",
-                Phase::Info,
                 &format!("{i} {}", "z".repeat(80)),
                 "{}",
             )
@@ -1403,7 +936,7 @@ mod tests {
         }
         core.flush().unwrap();
 
-        let segs = eglc_reader::list_segments(&dir).unwrap();
+        let segs = eglc_storage::reader::list_segments(&dir).unwrap();
         assert_eq!(segs.len(), 3, "max_files must cap segments");
         let idx_count = std::fs::read_dir(&dir)
             .unwrap()
@@ -1412,49 +945,6 @@ mod tests {
             .count();
         assert_eq!(idx_count, 3, "every retained segment keeps its index");
     }
-    #[test]
-    fn session_correlates_events_and_filters() {
-        let dir = tmp("session");
-        let core = Core::open(Config {
-            dir: dir.clone(),
-            app_id: "t".into(),
-            ..Config::default()
-        })
-        .unwrap();
-
-        let session_id = {
-            let session = core.start_session("checkout");
-            let id = session.id().to_string();
-            core.event("cart.open", Phase::Start, "open", "{}").unwrap();
-            core.diag(Level::Info, "cart", "line", "{}").unwrap();
-            session.finish().unwrap();
-            id
-        };
-        core.event("cart.closed", Phase::Info, "outside", "{}")
-            .unwrap();
-        core.flush().unwrap();
-
-        let page = core
-            .query(&Query {
-                session: Some(session_id.clone()),
-                ..Query::default()
-            })
-            .unwrap();
-        assert_eq!(page.items.len(), 4, "start + event + diag + end");
-        assert!(page.items.iter().all(|r| r.session == session_id));
-        assert!(page.items.iter().any(|r| r.action == "session.start"));
-        assert!(page.items.iter().any(|r| r.action == "session.end"));
-
-        let outside = core
-            .query(&Query {
-                action_prefix: "cart.closed".into(),
-                ..Query::default()
-            })
-            .unwrap();
-        assert_eq!(outside.items.len(), 1);
-        assert!(outside.items[0].session.is_empty());
-    }
-
     #[test]
     fn async_writer_flushes_all_records() {
         let dir = tmp("async");
@@ -1466,7 +956,7 @@ mod tests {
         })
         .unwrap();
         for i in 0..20 {
-            core.event("async.item", Phase::Info, &format!("{i}"), "{}")
+            core.log(Level::Info, "async.item", &format!("{i}"), "{}")
                 .unwrap();
         }
         core.flush().unwrap();
@@ -1493,7 +983,7 @@ mod tests {
             ..Config::default()
         })
         .unwrap();
-        core.event("sync.item", Phase::Info, "one", "{}").unwrap();
+        core.log(Level::Info, "sync.item", "one", "{}").unwrap();
         core.flush().unwrap();
         assert_eq!(core.query(&Query::default()).unwrap().items.len(), 1);
         assert_eq!(core.health().queued, 0);
@@ -1512,16 +1002,16 @@ mod tests {
         })
         .unwrap();
         for i in 0..1000 {
-            core.event(
+            core.log(
+                Level::Info,
                 "pad",
-                Phase::Info,
                 &format!("{i} {}", "x".repeat(120)),
                 "{}",
             )
             .unwrap();
         }
         core.flush().unwrap();
-        let segs = eglc_reader::list_segments(&dir).unwrap();
+        let segs = eglc_storage::reader::list_segments(&dir).unwrap();
         let total: u64 = segs
             .iter()
             .filter_map(|s| fs::metadata(&s.path).ok())
@@ -1541,39 +1031,6 @@ mod tests {
     }
 
     #[test]
-    fn support_bundle_contains_scope_and_environment() {
-        let dir = tmp("bundle");
-        let core = Core::open(Config {
-            dir: dir.clone(),
-            app_id: "t".into(),
-            app_version: "1.2.3".into(),
-            queue_capacity: 32,
-            ..Config::default()
-        })
-        .unwrap();
-        core.event("bundle.event", Phase::Info, "visible", "{}")
-            .unwrap();
-        core.flush().unwrap();
-        let bundle = core
-            .export_bundle(&Query::default(), &dir.join("support"), "HostApp")
-            .unwrap();
-        assert!(bundle.dir.exists());
-        assert!(bundle.log_path.exists());
-        assert!(bundle.environment_path.exists());
-        assert!(bundle.scope_path.exists());
-        assert_eq!(bundle.records, 1);
-        let env = fs::read_to_string(&bundle.environment_path).unwrap();
-        assert!(env.contains("app: t 1.2.3"));
-        assert!(env.contains("writer: async"));
-        let scope = fs::read_to_string(&bundle.scope_path).unwrap();
-        assert!(scope.contains("keyword_filter: false"));
-        assert!(
-            !scope.contains("visible"),
-            "scope must not leak record contents"
-        );
-    }
-
-    #[test]
     fn page_jsonl_matches_export_file() {
         let dir = tmp("jsonl");
         let core = Core::open(Config {
@@ -1582,61 +1039,18 @@ mod tests {
             ..Config::default()
         })
         .unwrap();
-        core.event("a.one", Phase::Start, "first", r#"{"n":1}"#)
+        core.log(Level::Info, "a.one", "first", r#"{"n":1}"#)
             .unwrap();
-        core.event("a.two", Phase::End, "second", "{}").unwrap();
+        core.log(Level::Info, "a.two", "second", "{}").unwrap();
         let page = core.query(&Query::default()).unwrap();
         let jsonl = page.to_jsonl();
         assert_eq!(jsonl.lines().count(), 2);
         let first = page.items[0].to_json_line();
         assert_eq!(jsonl.lines().next().unwrap(), first);
-        let (path, count) = core.export_default(&Query::default(), "MyApp").unwrap();
+        let path = dir.join("out.jsonl");
+        let count = core.export(&Query::default(), &path).unwrap();
         assert_eq!(count, 2);
         assert_eq!(fs::read_to_string(path).unwrap(), jsonl);
-    }
-
-    #[test]
-    fn concurrent_exports_never_share_a_path() {
-        let dir = tmp("export-race");
-        let core = Core::open(Config {
-            dir: dir.clone(),
-            app_id: "t".into(),
-            ..Config::default()
-        })
-        .unwrap();
-        for i in 0..20 {
-            core.event("probe", Phase::Info, &format!("m{i}"), "{}")
-                .unwrap();
-        }
-        core.flush().unwrap();
-        let handles: Vec<_> = (0..8)
-            .map(|_| {
-                let core = core.clone();
-                std::thread::spawn(move || {
-                    let mut paths = Vec::new();
-                    for _ in 0..40 {
-                        let (p, count) = core.export_default(&Query::default(), "Race").unwrap();
-                        assert_eq!(count, 20);
-                        paths.push(p);
-                    }
-                    paths
-                })
-            })
-            .collect();
-        let mut paths: Vec<PathBuf> = handles
-            .into_iter()
-            .flat_map(|h| h.join().unwrap())
-            .collect();
-        let total = paths.len();
-        assert_eq!(total, 8 * 40);
-        for p in &paths {
-            assert!(p.exists());
-            let lines = fs::read_to_string(p).unwrap().lines().count();
-            assert_eq!(lines, 20, "{} was overwritten", p.display());
-        }
-        paths.sort();
-        paths.dedup();
-        assert_eq!(paths.len(), total, "two exports returned the same path");
     }
 
     #[test]
@@ -1652,9 +1066,9 @@ mod tests {
         {
             let core = Core::open(cfg.clone()).unwrap();
             for i in 0..80 {
-                core.event(
+                core.log(
+                    Level::Info,
                     "pad",
-                    Phase::Info,
                     &format!("{i} {}", "x".repeat(100)),
                     "{}",
                 )
@@ -1662,7 +1076,7 @@ mod tests {
             }
             core.flush().unwrap();
         }
-        let before = eglc_reader::list_segments(&dir).unwrap().len();
+        let before = eglc_storage::reader::list_segments(&dir).unwrap().len();
         assert!(before >= 2, "expected multiple segments, got {before}");
         let core = Core::open(Config {
             max_age_days: u32::MAX,
@@ -1670,38 +1084,11 @@ mod tests {
         })
         .unwrap();
         core.flush().unwrap();
-        let after = eglc_reader::list_segments(&dir).unwrap().len();
+        let after = eglc_storage::reader::list_segments(&dir).unwrap().len();
         assert_eq!(
             before, after,
             "a huge max_age_days must not delete segments"
         );
-    }
-
-    #[test]
-    fn error_diagnostic_uses_taxonomy_not_message() {
-        let dir = tmp("error-taxonomy");
-        let core = Core::open(Config {
-            dir: dir.clone(),
-            app_id: "t".into(),
-            ..Config::default()
-        })
-        .unwrap();
-        let error = io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "secret /home/alice/token.txt",
-        );
-        core.diag_error(Level::Error, "fs", "read failed", &error)
-            .unwrap();
-        core.flush().unwrap();
-        let page = core
-            .query(&Query {
-                kind: Some(Kind::Diag),
-                ..Query::default()
-            })
-            .unwrap();
-        assert_eq!(page.items.len(), 1);
-        assert_eq!(page.items[0].fields, r#"{"reason":"permission_denied"}"#);
-        assert!(!page.items[0].fields.contains("alice"));
     }
 
     #[test]
@@ -1716,7 +1103,7 @@ mod tests {
             })
             .unwrap();
             for i in 0..20 {
-                core.event("drop.item", Phase::Info, &format!("{i}"), "{}")
+                core.log(Level::Info, "drop.item", &format!("{i}"), "{}")
                     .unwrap();
             }
             // No explicit flush: Drop must drain the queue and close the writer.
@@ -1743,9 +1130,9 @@ mod tests {
         })
         .unwrap();
         let base = now_ns();
-        let mut first = Record::new_event("replay.first", Phase::Info, "newer-ts", "{}");
+        let mut first = Record::new(Level::Info, "replay.first", "newer-ts", "{}");
         first.ts_ns = base + 200;
-        let mut second = Record::new_event("replay.second", Phase::Info, "older-ts", "{}");
+        let mut second = Record::new(Level::Info, "replay.second", "older-ts", "{}");
         second.ts_ns = base + 100;
         core.write_record(first).unwrap();
         core.write_record(second).unwrap();
@@ -1782,7 +1169,7 @@ mod tests {
         })
         .unwrap();
         for i in 0..3 {
-            core.event("order.item", Phase::Info, &format!("m{i}"), "{}")
+            core.log(Level::Info, "order.item", &format!("m{i}"), "{}")
                 .unwrap();
         }
         let out = dir.join("newest.jsonl");
@@ -1805,15 +1192,6 @@ mod tests {
             })
             .collect();
         assert_eq!(messages, vec!["m2", "m1", "m0"]);
-
-        let bundle = core
-            .export_bundle(&q, &dir.join("support"), "HostApp")
-            .unwrap();
-        let scope = fs::read_to_string(&bundle.scope_path).unwrap();
-        assert!(scope.contains("order: newest"));
-        let logs = fs::read_to_string(&bundle.log_path).unwrap();
-        let first = logs.lines().next().unwrap();
-        assert!(first.contains("\"message\":\"m2\""));
     }
 
     #[test]
@@ -1825,9 +1203,9 @@ mod tests {
             ..Config::default()
         })
         .unwrap();
-        core.event(
+        core.log(
+            Level::Info,
             "pretty",
-            Phase::Info,
             "multi-line fields",
             " {\n  \"a\": 1,\n  \"s\": \"line\\nkeep\"\n} ",
         )
@@ -1839,30 +1217,6 @@ mod tests {
         let out = dir.join("pretty.jsonl");
         core.export(&Query::default(), &out).unwrap();
         assert_eq!(fs::read_to_string(&out).unwrap(), jsonl);
-    }
-
-    #[test]
-    fn disabled_events_skip_session_start_and_end_but_keep_diag_session() {
-        let dir = tmp("no-events-session");
-        let core = Core::open(Config {
-            dir: dir.clone(),
-            app_id: "t".into(),
-            enable_event: false,
-            enable_diag: true,
-            ..Config::default()
-        })
-        .unwrap();
-        let session = core.start_session("diag-only");
-        let id = session.id().to_string();
-        core.diag(Level::Info, "diag-only", "kept", "{}").unwrap();
-        session.finish().unwrap();
-        core.flush().unwrap();
-
-        let page = core.query(&Query::default()).unwrap();
-        assert_eq!(page.items.len(), 1);
-        assert_eq!(page.items[0].kind, Kind::Diag);
-        assert_eq!(page.items[0].session, id);
-        assert!(core.current_session().is_none());
     }
 
     #[test]
@@ -1879,7 +1233,7 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
         fs::write(&dir, b"not a directory").unwrap();
         let big = format!("{{\"pad\":\"{}\"}}", "x".repeat(40_000));
-        let result = core.event("sync.io", Phase::Info, "fail", &big);
+        let result = core.log(Level::Info, "sync.io", "fail", &big);
         assert!(result.is_err());
         let health = core.health();
         assert_eq!(health.failed_writes, 1);

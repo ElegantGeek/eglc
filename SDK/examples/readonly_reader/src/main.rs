@@ -1,8 +1,7 @@
 //! 只读读取示例：外部进程不调用 `Core::open`（不会创建 Writer、不触发 retention），
-//! 直接用 `eglc::query` / `eglc::export` / `eglc::collect_stats` / `eglc::export_file_name`。
-//! 自建 MCP 服务或独立的日志查看器可以照这个方式读宿主目录。
+//! 直接用 `eglc::query` / `eglc::export` / `eglc::collect_stats` 读取宿主日志目录。
 
-use eglc::{Config, Core, Level, Order, Phase, Query};
+use eglc::{Config, Core, Level, Order, Query};
 use std::io;
 
 fn main() -> io::Result<()> {
@@ -16,8 +15,8 @@ fn main() -> io::Result<()> {
             app_id: "HostApp".into(),
             ..Config::default()
         })?;
-        core.event("app.start", Phase::Start, "boot", "{}")?;
-        core.diag(Level::Warn, "net", "slow request", r#"{"ms":1200}"#)?;
+        core.info("app", "boot", "{}")?;
+        core.log(Level::Warn, "net", "slow request", r#"{"ms":1200}"#)?;
         core.flush()?;
     }
 
@@ -31,7 +30,7 @@ fn main() -> io::Result<()> {
         },
     )?;
     for r in &page.items {
-        println!("{} {} {}", r.kind.as_str(), r.action, r.message);
+        println!("{} {} {}", r.level.as_str(), r.target, r.message);
     }
 
     let stats = eglc::collect_stats(&dir, 0)?;
@@ -40,10 +39,7 @@ fn main() -> io::Result<()> {
         stats.records, stats.segments, stats.bytes
     );
 
-    let out = dir
-        .join("exports")
-        .join(eglc::export_file_name("HostApp", eglc::now_ns(), 480));
-    std::fs::create_dir_all(out.parent().unwrap())?;
+    let out = dir.join("export.jsonl");
     let n = eglc::export(&dir, &Query::default(), &out)?;
     println!("exported {n} records -> {}", out.display());
     println!("{}", page.to_jsonl().trim_end());

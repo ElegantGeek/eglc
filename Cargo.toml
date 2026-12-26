@@ -1,7 +1,7 @@
 [workspace]
 members = ["SDK", "SDK/components/*"]
 exclude = [
-    "SDK/examples/audit_trail",
+    "SDK/examples/full_flow",
     "SDK/examples/log_bridge",
     "SDK/examples/minimal",
     "SDK/examples/readonly_reader",

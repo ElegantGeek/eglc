@@ -1,47 +1,30 @@
-# 导出文件命名与格式（通用规则）
+# JSONL 导出
 
-这条规则对所有宿主一致：无论宿主是什么形态，都调用同一个命名函数 `export_file_name`，不各自拼字符串。
+EGLC 只负责把记录按统一编码写成 **JSON Lines**：UTF-8、无 BOM、LF，每行一个合法 JSON 对象。导出路径与文件名由宿主决定，SDK 不内置命名策略。
 
-## 日志文件
-
-```text
-<project>-<YYYYMMDD>-<HHMMSS>.jsonl
-```
-
-- `<project>`：宿主项目名，来自宿主传入的 host 参数（建议直接使用 `Config.app_id`）。不是组件名，不能写 `EGLC`。
-- `<YYYYMMDD>`：导出时刻，宿主配置的本地时区，例如 `20261130`。
-- `<HHMMSS>`：导出时刻的本地时分秒，24 小时制，例如 `153000`。
-- `.jsonl`：JSON Lines，UTF-8、无 BOM、LF；每行一个合法 JSON 对象。
-- 同一秒内重复导出不覆盖：第二个文件自动变为 `<project>-<YYYYMMDD>-<HHMMSS>-2.jsonl`。
-- 项目名只保留字母、数字、`-`、`_`；其他字符折叠为 `-`，最长 48 字符；空名降级为 `app`。
-
-示例：
-
-```text
-MyApp-20261130-153000.jsonl
-QQ空间-20261130-153000.jsonl
-HostLab-20261130-153000-2.jsonl
-```
-
-## 固定接口
+## 接口
 
 ```rust
-use eglc::{export_file_name, sanitize_project};
+use eglc::Query;
 
-let name = export_file_name("MyApp", eglc::now_ns(), 480);
-// MyApp-YYYYMMDD-HHMMSS.jsonl
+// 创建/截断目标文件，按查询顺序流式写出匹配记录，返回条数。
+let count = core.export(&Query::default(), std::path::Path::new("/tmp/logs/export.jsonl"))?;
+
+// 目标文件必须不存在（create_new 原子占名），并发导出时由调用方挑选路径。
+let count = eglc::export_new(core.dir(), &Query::default(), std::path::Path::new("/tmp/logs/new.jsonl"))?;
 ```
 
-`Core::export_default` 默认写到 `<Config.dir>/exports`，`Core::export_named` 写到指定目录；两者都使用上面的命名规则，并返回实际路径，宿主 UI 应显示这个路径。
+- 查询条件（`min_level` / `max_level` / 时间区间 / `target_prefix` / `keyword`）与 `order` 对导出同样生效。
+- `Query.cursor` 与 `limit` 只用于 `query` 翻页，`export` 始终写出全部匹配记录。
+- 内存文本用 `Page::to_jsonl()` 或逐条 `Record::to_json_line()`，与导出文件逐字节一致。
 
-## 哪些 TXT 不是日志
+## 行格式
 
-- `EG-<slug>-SHA256SUMS-v<version>.txt`：发布校验单，不是运行日志。
-- `export_bundle` 目录里的 `environment.txt`：宿主环境摘要，不含记录内容，不是日志正文。
-- `export_bundle` 目录里的 `scope.txt`：查询范围摘要，不写关键字原文，不是日志正文。
+每行字段固定：`seq`、`ts_ns`、`ts`、`level`、`target`、`message`、`fields`、`file`、`line`、`thread`。
 
-support bundle 的日志正文固定叫 `logs.jsonl`；它是 JSON Lines，不是 TXT。宿主如果要压缩，压缩的是整个 support 目录，不是把 `.jsonl` 改名成 `.txt`。
+- `fields` 是合法 JSON 对象时压缩为单行（对象内字符串中的 `\n` 等转义保持原样）；非法对象会包装为 `{"_raw":"<原始文本>"}`，保证每条记录仍占一行且整行合法。
+- 定义见 `schema/eglc-log.schema.json`。
 
 ## 宿主拿到文件之后
 
-导出的产物是一个 `.jsonl` 文件，`export_default` / `export_named` 返回 `(path, count)`。EGLC 不提供 UI，也不依赖任何平台 API：宿主拿到路径后自行决定展示、分享、上传或复制文本。
+EGLC 不提供 UI，也不依赖任何平台 API：宿主拿到导出路径/内容后自行决定命名、展示、分享、上传或复制文本。

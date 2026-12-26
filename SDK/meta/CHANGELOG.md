@@ -1,4 +1,16 @@
-# Changelog
+# EGLC SDK 变更记录
+
+## 0.17.0
+
+精简为通用 Rust 日志 SDK（breaking）：
+
+- 组件从 13 个精简为 4 个组件（`eglc-core` / `eglc-storage` / `eglc-query` / `eglc-export`）+ `eglc` 门面；合并存储引擎，删除独立 privacy/crash 组件。
+- 记录模型统一为 `Record { seq, ts_ns, level, target, message, fields, file, line, thread_id }`，移除 `Kind` / `Phase` / `Session` / `Op` / `duration_ns`。
+- API 收敛为 `Core::log` 与 `trace`/`debug`/`info`/`warn`/`error`/`fatal`；`Config.min_level`；`Query.target_prefix`。
+- 移除 `SupportBundle` / `export_bundle` / `environment`、固定导出命名与项目名清洗、`filter_fields` / `error_reason`、`export_default` / `export_named`。
+- 导出路径由宿主指定：`export`（创建/截断）与 `export_new`（`create_new` 原子占名）。
+- panic 捕获拆为可选 feature `panic-hook`，实现内聚在 `eglc-core`；`log-bridge` 继续保留为可选 feature。
+- 保留旧 `.lgc` 分段读取兼容（v1 与 0.16 的 v2 帧会跳过旧 session 字节）。
 
 ## [0.16.0] - 2026-12-21
 

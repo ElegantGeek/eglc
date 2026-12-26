@@ -1,6 +1,6 @@
 [package]
-name = "eglc-model"
-version = "0.16.0"
+name = "eglc-storage"
+version = "0.17.0"
 edition = "2021"
 license = "MIT"
 authors = ["ElegantGeek"]
@@ -8,5 +8,3 @@ repository = "https://github.com/ElegantGeek/eglc"
 publish = false
 
 [dependencies]
-eglc-json = { path = "../eglc-json" }
-eglc-time = { path = "../eglc-time" }

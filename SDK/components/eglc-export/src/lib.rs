@@ -1,8 +1,6 @@
 #![forbid(unsafe_code)]
-//! JSONL export and canonical export file naming.
+//! JSONL export: one UTF-8 JSON object per line, no host naming policy.
 
 mod export;
-mod export_name;
 
 pub use export::{export, export_new};
-pub use export_name::{export_file_name, sanitize_project};

@@ -1,7 +1,6 @@
-//! EGLC 最小宿主：打开组件、写一条审计事件、按宿主名导出。
-//! 逻辑全部在组件 `src/`，这里只做转调。
+//! EGLC 最小宿主：打开日志流、写一条记录、导出 JSONL。
 
-use eglc::{Config, Core, Phase, Query};
+use eglc::{Config, Core, Query};
 
 fn main() -> std::io::Result<()> {
     let core = Core::open(Config {
@@ -10,15 +9,15 @@ fn main() -> std::io::Result<()> {
         ..Config::default()
     })?;
 
-    core.event(
-        "app.start",
-        Phase::Start,
+    core.info(
+        "app",
         "cold start",
         &format!(r#"{{"version":"{}"}}"#, env!("CARGO_PKG_VERSION")),
     )?;
     core.flush()?;
 
-    let (path, count) = core.export_default(&Query::default(), "MyApp")?;
-    println!("{count} records -> {}", path.display());
+    let out = core.dir().join("export.jsonl");
+    let count = core.export(&Query::default(), &out)?;
+    println!("{count} records -> {}", out.display());
     Ok(())
 }

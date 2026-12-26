@@ -8,19 +8,18 @@ EGLC 本身**不是** MCP 服务，也不带 MCP 服务端、二进制或 featur
 
 | 常见工具 | 直接用 EGLC 的接口 | 说明 |
 |---|---|---|
-| `triage` | `Core::query(Query { order: Order::NewestFirst, limit, .. })` + `Core::stats()` + `Core::health()` | 取最新 fatal/error 记录及其 `session`；`stats` 给出时间覆盖范围 |
-| `query_logs` | `Core::query(&q)` | `Query` 的 `kind` / `min_level` / `max_level` / `from_ns` / `to_ns` / `action_prefix` / `keyword` / `session` / `cursor` / `limit` / `order` 一一对应；`Page::to_json()` 可直接作为返回体，`next_cursor` 原样透传即可分页 |
-| `sessions` | `Core::query(...)`，按 `Record.session` 聚合 | 统计每个 session 的记录数、错误数（`Record.level >= Level::Error`）、起止时间 |
+| `triage` | `Core::query(Query { order: Order::NewestFirst, min_level: Some(Level::Error), limit, .. })` + `Core::stats()` + `Core::health()` | 取最新 error/fatal 记录；`stats` 给出时间覆盖范围 |
+| `query_logs` | `Core::query(&q)` | `Query` 的 `min_level` / `max_level` / `from_ns` / `to_ns` / `target_prefix` / `keyword` / `cursor` / `limit` / `order` 一一对应；`Page::to_json()` 可直接作为返回体，`next_cursor` 原样透传即可分页 |
 | `stats` | `Core::stats()` | 记录数、字节数、分段数、时间范围 |
-| `share_logs` | `Core::query(...)` + `Page::to_jsonl()`；或 `Core::export_default()` 落盘 | `Page::to_jsonl()` 返回与导出文件完全相同的 JSONL 文本，可直接放进工具结果；`Record::to_json_line()` 输出单行 |
+| `share_logs` | `Core::query(...)` + `Page::to_jsonl()`；或 `Core::export()` 落盘 | `Page::to_jsonl()` 返回与导出文件完全相同的 JSONL 文本，可直接放进工具结果；`Record::to_json_line()` 输出单行 |
 
 ## 只读进程注意事项
 
 - 如果 MCP 服务跑在宿主进程之外，不要对宿主的日志目录调用 `Core::open`：它会创建 Writer 并执行保留策略（prune）。用只读入口：
   - `eglc::query(dir, &q)` 直接读目录，返回 `io::Result<Page>`；
-  - `eglc::export(dir, &q, out_path)` 流式导出 JSONL；
+  - `eglc::export(dir, &q, out_path)` 流式导出 JSONL；`eglc::export_new` 原子占名；
   - `eglc::collect_stats(dir, 0)` 取统计；
-  - `eglc::export_file_name(host, ts_ns, tz_offset_min)` 生成标准文件名。
+  - `eglc::now_ns()` 可用于自行生成导出文件名。
 - 进程内的 `health()`（队列深度、丢弃计数、写失败）是 `Core` 的内存状态，外部进程拿不到。
 - 宿主进程内直接包工具时用 `Core` 的方法即可。
 

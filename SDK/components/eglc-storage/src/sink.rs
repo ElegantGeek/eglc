@@ -13,8 +13,8 @@ use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
-use eglc_model::Record;
-use eglc_writer::Writer;
+use crate::model::Record;
+use crate::writer::Writer;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -84,7 +84,7 @@ impl Counters {
     fn fail(&self, failure: Failure) {
         self.last_failure.store(failure as u8, Ordering::Relaxed);
         self.last_failure_ns
-            .store(eglc_time::now_ns(), Ordering::Relaxed);
+            .store(crate::time::now_ns(), Ordering::Relaxed);
     }
 
     fn drop_record(&self, failure: Failure) {

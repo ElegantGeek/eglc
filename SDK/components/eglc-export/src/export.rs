@@ -5,9 +5,9 @@ use std::fs::File;
 use std::io::{self, BufWriter, Write};
 use std::path::Path;
 
-use eglc_model::{record_json, Record};
 use eglc_query::{Matcher, Order, Query, MAX_PAGE_LIMIT};
-use eglc_reader::visit;
+use eglc_storage::reader::visit;
+use eglc_storage::{record_json, Record};
 
 /// Streams matches into `out_path` as JSONL. Returns the number of records.
 /// The file is created/truncated; parent directories must already exist.

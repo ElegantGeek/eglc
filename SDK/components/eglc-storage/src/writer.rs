@@ -7,10 +7,11 @@ use std::io::{self, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use eglc_format::{encode, validate_record};
-use eglc_index as index;
-use eglc_model::Record;
-use eglc_reader::list_segments;
+use crate::format::{encode, validate_record};
+use crate::index;
+use crate::model::Record;
+use crate::reader::list_segments;
+use crate::time::now_ns;
 
 pub const FLUSH_THRESHOLD: usize = 32 * 1024;
 const SYNC_INTERVAL: Duration = Duration::from_millis(500);
@@ -119,7 +120,7 @@ impl Writer {
             self.index_buf.clear();
             self.frames_in_block = 0;
         }
-        let ts_ms = eglc_time::now_ns() / 1_000_000;
+        let ts_ms = now_ns() / 1_000_000;
         for _ in 0..200 {
             let name = format!(
                 "{:013}-{:04}-{}-{}-{}.lgc",
@@ -172,7 +173,7 @@ impl Writer {
         // yields cutoff 0, which never matches, instead of underflowing into
         // a panic (debug) or a wrapped cutoff that deletes every old segment.
         let cutoff_ms = if self.max_age_days > 0 {
-            (eglc_time::now_ns() / 1_000_000)
+            (now_ns() / 1_000_000)
                 .saturating_sub((self.max_age_days as u64).saturating_mul(86_400_000))
         } else {
             0

@@ -4,7 +4,7 @@
 
 | 示例 | 内容 | 运行 |
 |---|---|---|
-| `minimal/` | 最小宿主：打开、写一条 `app.start`、按宿主名导出 | `cargo run --manifest-path examples/minimal/Cargo.toml` |
-| `audit_trail/` | 全流程：异步写入、会话、`begin`/`finish`/`fail`、隐私白名单、`diag_error`、游标分页、`export_default`、`export_bundle`、`stats`、`clear` | `cargo run --manifest-path examples/audit_trail/Cargo.toml` |
-| `log_bridge/` | feature `log-bridge`：把 `log::info!` / `log::warn!` 接入 EGLC 诊断流 | `cargo run --manifest-path examples/log_bridge/Cargo.toml` |
+| `minimal/` | 最小宿主：打开、写一条记录、导出 JSONL | `cargo run --manifest-path examples/minimal/Cargo.toml` |
+| `full_flow/` | 全流程：异步写入、级别筛选、游标分页、JSONL 导出、`stats`、`clear`、可选 panic hook | `cargo run --manifest-path examples/full_flow/Cargo.toml` |
+| `log_bridge/` | feature `log-bridge`：把 `log::info!` / `log::warn!` 接入 EGLC 日志流 | `cargo run --manifest-path examples/log_bridge/Cargo.toml` |
 | `readonly_reader/` | 只读进程：`eglc::query` / `eglc::export` / `eglc::collect_stats`，不打开 Writer | `cargo run --manifest-path examples/readonly_reader/Cargo.toml` |

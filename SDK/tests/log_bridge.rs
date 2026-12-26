@@ -1,17 +1,17 @@
 #![cfg(feature = "log-bridge")]
-//! `log` facade bridge: third-party `log::*` macros land in the diag stream.
+//! `log` facade bridge: third-party `log::*` macros land in the same stream.
 
-use eglc::{Config, Core, Kind, Level, Query};
+use eglc::{Config, Core, Level, Query};
 use std::fs;
 
 #[test]
-fn log_macros_flow_into_diag_stream() {
+fn log_macros_flow_into_stream() {
     let dir = std::env::temp_dir().join(format!("eglc-log-bridge-test-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     let core = Core::open(Config {
         dir: dir.clone(),
         app_id: "BridgeApp".into(),
-        min_diag_level: Level::Trace,
+        min_level: Level::Trace,
         ..Config::default()
     })
     .unwrap();
@@ -19,12 +19,7 @@ fn log_macros_flow_into_diag_stream() {
     log::info!("bridge ready {}", 1);
     log::warn!(target: "net", "retry scheduled");
 
-    let page = core
-        .query(&Query {
-            kind: Some(Kind::Diag),
-            ..Query::default()
-        })
-        .unwrap();
+    let page = core.query(&Query::default()).unwrap();
     assert!(
         page.items.iter().any(|r| r.message == "bridge ready 1"),
         "{:?}",
@@ -33,6 +28,6 @@ fn log_macros_flow_into_diag_stream() {
     assert!(page
         .items
         .iter()
-        .any(|r| r.action == "net" && r.level == Level::Warn));
+        .any(|r| r.target == "net" && r.level == Level::Warn));
     let _ = fs::remove_dir_all(&dir);
 }

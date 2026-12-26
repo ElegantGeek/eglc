@@ -1,14 +1,14 @@
 [package]
 name = "eglc"
-version = "0.16.0"
+version = "0.17.0"
 edition = "2021"
-description = "EGLC: embeddable Rust logging SDK for audit events, diagnostics, framed storage, query, stats and JSONL export."
+description = "EGLC: embeddable Rust structured logging SDK with framed segmented storage, query, stats and JSONL export."
 license = "MIT"
 authors = ["ElegantGeek"]
 repository = "https://github.com/ElegantGeek/eglc"
 documentation = "https://docs.rs/eglc"
 readme = "README.md"
-keywords = ["logging", "audit", "structured-logging", "jsonl", "embedded"]
+keywords = ["logging", "structured-logging", "jsonl", "embedded"]
 categories = ["development-tools::debugging", "development-tools::testing"]
 exclude = ["components", "meta", "scripts", "RELEASE.md"]
 
@@ -18,16 +18,13 @@ path = "src/lib.rs"
 [features]
 default = []
 log-bridge = ["eglc-core/log-bridge"]
+panic-hook = ["eglc-core/panic-hook"]
 
 [dependencies]
 eglc-core = { path = "components/eglc-core" }
 eglc-export = { path = "components/eglc-export" }
-eglc-model = { path = "components/eglc-model" }
-eglc-privacy = { path = "components/eglc-privacy" }
 eglc-query = { path = "components/eglc-query" }
-eglc-reader = { path = "components/eglc-reader" }
-eglc-time = { path = "components/eglc-time" }
-eglc-writer = { path = "components/eglc-writer" }
+eglc-storage = { path = "components/eglc-storage" }
 
 [dev-dependencies]
 log = "0.4"

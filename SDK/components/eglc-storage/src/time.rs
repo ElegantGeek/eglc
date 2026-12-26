@@ -1,8 +1,7 @@
 #![forbid(unsafe_code)]
-//! Timestamp helpers shared across EGLC components.
+//! Timestamp helpers shared by storage, query and export.
 
-/// Nanoseconds since the Unix epoch. Single clock source for every record,
-/// so timestamps merge cleanly across platforms.
+/// Nanoseconds since the Unix epoch.
 pub fn now_ns() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -10,8 +9,7 @@ pub fn now_ns() -> u64 {
         .unwrap_or(0)
 }
 
-/// Howard Hinnant's `civil_from_days`: days since 1970-01-01 -> (year, month, day).
-pub fn civil_from_days(z: i64) -> (i32, u32, u32) {
+fn civil_from_days(z: i64) -> (i32, u32, u32) {
     let z = z + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
     let doe = (z - era * 146_097) as u64;
@@ -30,23 +28,6 @@ fn split_ts(ts_ns: u64) -> (i64, u32, u32, u32, u32, u32) {
     let sod = secs.rem_euclid(86_400) as u32;
     let (y, mo, d) = civil_from_days(days);
     (y as i64, mo, d, sod / 3600, (sod / 60) % 60, sod % 60)
-}
-
-/// `YYYYMMDD-HHMMSS` in the caller's local offset, used for export file names.
-pub fn format_local_compact(ts_ns: u64, tz_offset_min: i32) -> String {
-    let local_secs = (ts_ns / 1_000_000_000) as i64 + tz_offset_min as i64 * 60;
-    let days = local_secs.div_euclid(86_400);
-    let sod = local_secs.rem_euclid(86_400) as u32;
-    let (y, mo, d) = civil_from_days(days);
-    format!(
-        "{:04}{:02}{:02}-{:02}{:02}{:02}",
-        y,
-        mo,
-        d,
-        sod / 3600,
-        (sod / 60) % 60,
-        sod % 60
-    )
 }
 
 /// `2026-11-25T12:34:56.789Z`

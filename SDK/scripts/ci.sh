@@ -11,7 +11,7 @@ for m in SDK/examples/*/Cargo.toml; do cargo fmt --manifest-path "$m" -- --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace
 cargo test --workspace --all-features
-for d in minimal audit_trail log_bridge readonly_reader; do
+for d in minimal full_flow log_bridge readonly_reader; do
   cargo run --quiet --manifest-path "SDK/examples/$d/Cargo.toml" >/dev/null
 done
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features

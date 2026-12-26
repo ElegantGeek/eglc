@@ -6,8 +6,8 @@ use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
-use eglc_format::{decode, parse_header, HEADER_LEN};
-use eglc_model::Record;
+use crate::format::{decode, parse_header, HEADER_LEN};
+use crate::model::Record;
 
 /// One `.lgc` file. Names sort chronologically because they start with a
 /// zero-padded millisecond timestamp.

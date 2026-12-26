@@ -5,10 +5,10 @@
 
 use std::path::Path;
 
-use eglc_index as index;
-use eglc_json::escape_into;
-use eglc_model::{record_json, Kind, Level, Record};
-use eglc_reader::{format_cursor, list_segments, read_block, visit, Stats};
+use eglc_storage::index;
+use eglc_storage::json::escape_into;
+use eglc_storage::reader::{format_cursor, list_segments, read_block, visit, Stats};
+use eglc_storage::{record_json, Level, Record};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Order {
@@ -21,20 +21,16 @@ pub enum Order {
 
 #[derive(Clone, Debug)]
 pub struct Query {
-    /// `None` = both streams.
-    pub kind: Option<Kind>,
     pub min_level: Option<Level>,
     pub max_level: Option<Level>,
     /// 0 = unbounded.
     pub from_ns: u64,
     /// 0 = unbounded.
     pub to_ns: u64,
-    /// Case-sensitive prefix match on the action name (`screen.` catches the whole screen lifecycle).
-    pub action_prefix: String,
-    /// Case-insensitive substring over action, message, fields and file.
+    /// Case-sensitive prefix match on the target name (`net.` catches the whole network subsystem).
+    pub target_prefix: String,
+    /// Case-insensitive substring over target, message, fields and file.
     pub keyword: String,
-    /// Exact session correlation id. `None` = all sessions.
-    pub session: Option<String>,
     pub cursor: Option<String>,
     pub limit: usize,
     /// Page direction. Default oldest-first.
@@ -44,14 +40,12 @@ pub struct Query {
 impl Default for Query {
     fn default() -> Self {
         Query {
-            kind: None,
             min_level: None,
             max_level: None,
             from_ns: 0,
             to_ns: 0,
-            action_prefix: String::new(),
+            target_prefix: String::new(),
             keyword: String::new(),
-            session: None,
             cursor: None,
             limit: 200,
             order: Order::OldestFirst,
@@ -138,11 +132,6 @@ impl<'a> Matcher<'a> {
     }
 
     pub fn matches(&self, r: &Record) -> bool {
-        if let Some(k) = self.q.kind {
-            if r.kind != k {
-                return false;
-            }
-        }
         if let Some(min) = self.q.min_level {
             if r.level < min {
                 return false;
@@ -159,18 +148,13 @@ impl<'a> Matcher<'a> {
         if self.q.to_ns > 0 && r.ts_ns > self.q.to_ns {
             return false;
         }
-        if !self.q.action_prefix.is_empty() && !r.action.starts_with(&self.q.action_prefix) {
+        if !self.q.target_prefix.is_empty() && !r.target.starts_with(&self.q.target_prefix) {
             return false;
-        }
-        if let Some(ref session) = self.q.session {
-            if &r.session != session {
-                return false;
-            }
         }
         if self.needle.is_empty() {
             return true;
         }
-        contains_ci(&r.action, &self.needle)
+        contains_ci(&r.target, &self.needle)
             || contains_ci(&r.message, &self.needle)
             || contains_ci(&r.fields, &self.needle)
             || contains_ci(&r.file, &self.needle)
@@ -365,7 +349,7 @@ fn query_newest(dir: &Path, q: &Query) -> std::io::Result<Page> {
 }
 
 fn scan_segment(
-    seg: &eglc_reader::SegmentInfo,
+    seg: &eglc_storage::reader::SegmentInfo,
     len: u64,
     matcher: &Matcher,
     bound: Option<&RevBound>,
@@ -385,5 +369,5 @@ fn scan_segment(
 }
 
 pub fn stats(dir: &Path, dropped: u64) -> std::io::Result<Stats> {
-    eglc_reader::collect_stats(dir, dropped)
+    eglc_storage::reader::collect_stats(dir, dropped)
 }

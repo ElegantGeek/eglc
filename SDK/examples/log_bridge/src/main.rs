@@ -1,6 +1,6 @@
-//! 把第三方 crate 的 `log` 宏接入 EGLC 诊断流（feature `log-bridge`）。
+//! 把第三方 crate 的 `log` 宏接入 EGLC 日志流（feature `log-bridge`）。
 
-use eglc::{Config, Core, Kind, Level, Query};
+use eglc::{Config, Core, Level, Query};
 use log::{info, warn};
 use std::io;
 
@@ -10,7 +10,7 @@ fn main() -> io::Result<()> {
     let core = Core::open(Config {
         dir,
         app_id: "BridgeDemo".into(),
-        min_diag_level: Level::Trace,
+        min_level: Level::Trace,
         ..Config::default()
     })?;
 
@@ -22,13 +22,10 @@ fn main() -> io::Result<()> {
         Err(_) => println!("a logger is already installed; bridge skipped"),
     }
 
-    let page = core.query(&Query {
-        kind: Some(Kind::Diag),
-        ..Query::default()
-    })?;
+    let page = core.query(&Query::default())?;
     for r in &page.items {
-        println!("{} {} {}", r.level.as_str(), r.action, r.message);
+        println!("{} {} {}", r.level.as_str(), r.target, r.message);
     }
-    println!("diagnostics: {}", page.items.len());
+    println!("records: {}", page.items.len());
     Ok(())
 }
