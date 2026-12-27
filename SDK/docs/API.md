@@ -56,10 +56,10 @@ println!("{} records -> {}", count, out.display());
 | `write_record` | `(Record) -> io::Result<()>` | 写调用方自建记录；补 seq / ts / thread |
 | `flush` | `() -> io::Result<()>` | 排空异步队列并落盘 |
 | `query` | `(&Query) -> io::Result<Page>` | 先 flush 再查；分页、过滤、排序 |
-| `export` | `(&Query, &Path) -> io::Result<u64>` | 流式导出 JSONL 到指定路径（创建/截断） |
+| `export` | `(&Query, &Path) -> io::Result<u64>` | 流式导出 JSONL 到指定路径（创建/截断；父目录须已存在） |
 | `stats` | `() -> io::Result<Stats>` | 先 flush 再统计记录数、字节、分段、时间范围 |
 | `health` | `() -> Health` | 队列深度、丢弃、写失败、最近失败类型 |
-| `clear` | `(u64 before_ns) -> io::Result<u64>` | 删除早于边界的整段；0 清空全部（含活跃段） |
+| `clear` | `(u64 before_ns) -> io::Result<u64>` | 删除早于边界的整段；0 清空全部（含活跃段）；返回删除的分段文件数（非记录数） |
 | `set_min_level` / `min_level` | `(Level)` / `() -> Level` | 运行期最低记录级别 |
 | `install_panic_hook` | `()` | 仅 feature `panic-hook`：进程级 panic hook，panic 走独立 crash sink 记 Fatal |
 | `install_log_bridge` | `() -> Result<(), log::SetLoggerError>` | 仅 feature `log-bridge`：把 `log` 宏接到日志流 |
@@ -80,7 +80,7 @@ println!("{} records -> {}", count, out.display());
 | `limit` | `usize` | 200 | 每页条数，内部硬上限 10000 |
 | `order` | `Order` | `OldestFirst` | `OldestFirst`（游标 `<seg>#<next offset>`）/ `NewestFirst`（游标 `rev:<seg>#<frame offset>`） |
 
-`Query` 的 `order` 同时作用于 `query` 与 `export`：`export` 按请求顺序写出匹配记录；`cursor` 仅用于 `query` 翻页，`export` 总是导出全部匹配项。
+`Query` 的 `order` 同时作用于 `query` 与 `export`：`export` 按请求顺序写出匹配记录；`cursor` 仅用于 `query` 翻页，`export` 忽略 `limit` 与 `cursor`，总是导出全部匹配项。
 
 `Page`：`items: Vec<Record>`、`next_cursor: Option<String>`、`has_more: bool`；方法 `to_json() -> String`（`{"items":[...],"has_more":bool,"next_cursor":...,"count":N}`）、`to_jsonl() -> String`（每条一行，与导出一致）。`has_more` 仅在确实还有匹配记录时为真；游标只在 `has_more` 时有意义。
 
@@ -114,7 +114,7 @@ JSON 记录字段：`seq`、`ts_ns`、`ts`（UTC ISO）、`level`、`target`、`
 | 函数 | 签名 | 说明 |
 |---|---|---|
 | `eglc::query` | `(&Path dir, &Query) -> io::Result<Page>` | 同 `Core::query`，不 flush（调用方可先读已落盘数据） |
-| `eglc::export` | `(&Path dir, &Query, &Path out) -> io::Result<u64>` | 同 `Core::export`（目标文件创建/截断） |
+| `eglc::export` | `(&Path dir, &Query, &Path out) -> io::Result<u64>` | 同 `Core::export`（目标文件创建/截断；父目录须已存在） |
 | `eglc::export_new` | `(&Path dir, &Query, &Path out) -> io::Result<u64>` | 目标文件必须不存在（`create_new` 原子占名） |
 | `eglc::collect_stats` | `(&Path dir, u64 dropped) -> io::Result<Stats>` | 统计；外部进程传 `0` |
 
