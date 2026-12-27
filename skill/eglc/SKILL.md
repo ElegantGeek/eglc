@@ -1,8 +1,8 @@
 ---
 name: eglc
-description: "V0.18.1 · 把纯 Rust 全能日志 SDK EGLC（Elegant Geek Log Core）接进宿主项目并用起来，以及维护 EGLC 自身：依赖接入、Rust/Android-JNI 宿主接入边界、Core 配置与日志自动清理、统一级别写入、target/级别/关键字游标查询、JSONL 导出、只读进程接口、panic-hook 与 log-bridge、自建 MCP 对接、SDK 迭代与 skill 同步。触发词：EGLC、接入 EGLC、用 EGLC 写日志、EGLC SDK、eglc 依赖、EGLC 查询导出、EGLC 日志、给项目接日志、升级 EGLC、同步 EGLC skill。仅当涉及 EGLC 的接入、使用或伴随 SDK 迭代的 skill 维护时使用；不用于非 EGLC 日志库选型、通用日志概念问答、单纯给 EGLC 仓库发版打包（走 egr）。"
+description: "V0.18.2 · 把纯 Rust 全能日志 SDK EGLC（Elegant Geek Log Core）接进宿主项目并用起来，以及维护 EGLC 自身：依赖接入、Rust/Android-JNI 宿主接入边界、Core 配置与日志自动清理、统一级别写入、target/级别/关键字游标查询、JSONL 导出、只读进程接口、panic-hook 与 log-bridge、自建 MCP 对接、SDK 迭代与 skill 同步。触发词：EGLC、接入 EGLC、用 EGLC 写日志、EGLC SDK、eglc 依赖、EGLC 查询导出、EGLC 日志、给项目接日志、升级 EGLC、同步 EGLC skill。仅当涉及 EGLC 的接入、使用或伴随 SDK 迭代的 skill 维护时使用；不用于非 EGLC 日志库选型、通用日志概念问答、单纯给 EGLC 仓库发版打包（走 egr）。"
 metadata:
-  version: "0.18.1"
+  version: "0.18.2"
   category: "workflow"
   tags: "rust, logging, sdk, eglc, mcp"
   owner: "ElegantGeek"
@@ -14,7 +14,7 @@ metadata:
 
 ## 流程（接入线）
 
-1. **判边界**：往 Rust 宿主接/用 EGLC → 第 2 步；Android/JNI 等非 Rust 宿主 → 读「非 Rust 宿主」后按 2–9 步接入桥 crate；改 EGLC 自身源码、发版或同步本 skill → 转「维护线 M1」；换非 EGLC 日志库选型 → 停。出口：接入 → 第 2 步；Android/JNI → 读边界后第 2 步；维护 → M1；停止 → 结束。
+1. **判边界**：往 Rust 宿主接/用 EGLC → 第 2 步；Android/JNI 等非 Rust 宿主 → 读「非 Rust 宿主」后按 2–9 步接入桥 crate；改 EGLC 自身源码或同步本 skill（含随 SDK 迭代发版）→ 转「维护线 M1」；单纯给 EGLC 仓库发版打包 → 走 egr，停；换非 EGLC 日志库选型 → 停。出口：接入 → 第 2 步；Android/JNI → 读边界后第 2 步；维护 → M1；停止 → 结束。
 2. **取必问项**：`app_id`（宿主项目名，不能写「EGLC」）、`dir`、最低级别 `min_level`、日志保留清理策略（**必选**；不确定就沿用 `Config::default()` 的自动清理默认值，`max_age_days` 可选）、是否异步队列（`queue_capacity`）、导出路径由哪个流程决定、是否需要 `panic-hook` / `log-bridge` / MCP。仓库能读到的自己读，缺关键项一次问完，不猜。出口：Config 值齐 → 第 3 步。
 3. **加依赖**：宿主 `Cargo.toml` 加 `eglc = { path = "<EGLC 仓库>/SDK" }` 或 `eglc = { git = "https://github.com/ElegantGeek/eglc", branch = "main", package = "eglc" }`；需要 `log` 宏或 panic 捕获加 `features = ["log-bridge"]` / `["panic-hook"]`。出口：`cargo build` 通过 → 第 4 步。
 4. **建 Core**：`Core::open(Config { dir, app_id, min_level, ..Config::default() })`；一进程一个 `Core`，跨线程 `Clone`。按需 `install_panic_hook()`（feature `panic-hook`）、`install_log_bridge()`（feature `log-bridge`）。**日志自动清理必须开启**：`Config::default()` 已含 `max_files = 8` / `max_total_bytes = 64 MiB`，覆盖配置时不得关闭上限；`Core::open` 与分段轮转时自动裁剪旧段，`core.clear(before_ns)` 仅作手动补充。`queue_capacity = 0` 同步写；只有需要把写盘移出关键线程才设 >0：队列满不阻塞，本次写返回 `WouldBlock` 并计入 `health().dropped`。出口：Core 可写 → 第 5 步。
