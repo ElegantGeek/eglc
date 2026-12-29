@@ -1,0 +1,387 @@
+#!/usr/bin/env python3
+"""eglc-dev: deterministic maintenance CLI for the EGLC repository.
+
+Commands:
+  info                     Show SDK, skill, CLI, release and sync status.
+  check [--ci]             Check versions, docs, skill copies, egs-lint and optionally CI.
+  sync-skill [--check]     Copy repository skill/eglc/SKILL.md to local skill copies.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+CLI_VERSION = "1.0.0"
+EXPECTED_COMPONENTS = ("eglc-core", "eglc-storage", "eglc-query", "eglc-export")
+
+
+def repo_root() -> Path:
+    env = os.environ.get("EGLC_REPO")
+    if env:
+        return Path(env).expanduser().resolve()
+    return Path(__file__).resolve().parents[2]
+
+
+def read_toml(path: Path) -> dict:
+    with path.open("rb") as f:
+        return tomllib.load(f)
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def skill_meta(path: Path) -> tuple[str, str]:
+    text = path.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    fm = []
+    if lines and lines[0].strip() == "---":
+        for line in lines[1:]:
+            if line.strip() == "---":
+                break
+            fm.append(line)
+    block = "\n".join(fm)
+    vm = re.search(r'^\s*version:\s*"([^"]+)"\s*$', block, re.M)
+    dm = re.search(r'^description:\s*"V([^"\s]+)', block, re.M)
+    if not vm or not dm:
+        raise ValueError(f"invalid skill frontmatter: {path}")
+    return dm.group(1), vm.group(1)
+
+
+def skill_copies(repo: Path) -> list[Path]:
+    paths: list[Path] = []
+    env = os.environ.get("EGLC_SKILL_COPIES", "")
+    for raw in env.split(":"):
+        if raw.strip():
+            paths.append(Path(raw).expanduser())
+    paths.append(Path.home() / ".doubao/agent_mode/workspace/.user_skills/eglc/SKILL.md")
+    for d in sorted(Path.home().glob(".local/share/doubao_cli/agent_mode/*/workspace/.user_skills/eglc")):
+        if d.is_dir():
+            paths.append(d / "SKILL.md")
+    repo_copy = repo / "skill/eglc/SKILL.md"
+    seen: set[Path] = set()
+    out: list[Path] = []
+    for p in paths:
+        if p == repo_copy:
+            continue
+        resolved = p.resolve() if p.exists() else p
+        if resolved not in seen:
+            seen.add(resolved)
+            out.append(p)
+    return out
+
+
+def dev_docs() -> list[Path]:
+    env = os.environ.get("EGLC_DEV_DOC", "")
+    if env:
+        return [Path(env).expanduser()]
+    root = Path.home() / "Doubao/chats"
+    if not root.exists():
+        return []
+    return sorted(root.glob("*/EGLC-skill开发文档.md"))
+
+
+class Check:
+    def __init__(self) -> None:
+        self.passed = 0
+        self.failed = 0
+        self.warned = 0
+
+    def ok(self, msg: str) -> None:
+        self.passed += 1
+        print(f"[PASS] {msg}")
+
+    def fail(self, msg: str) -> None:
+        self.failed += 1
+        print(f"[FAIL] {msg}")
+
+    def warn(self, msg: str) -> None:
+        self.warned += 1
+        print(f"[WARN] {msg}")
+
+
+def get_versions(repo: Path) -> tuple[str, str, str]:
+    sdk = str(read_toml(repo / "SDK/Cargo.toml")["package"]["version"])
+    skill, _ = skill_meta(repo / "skill/eglc/SKILL.md")
+    return sdk, skill, CLI_VERSION
+
+
+def check_versions(repo: Path, c: Check) -> tuple[str, str]:
+    sdk_cfg = read_toml(repo / "SDK/Cargo.toml")
+    sdk = str(sdk_cfg["package"]["version"])
+    skill, skill_meta_version = skill_meta(repo / "skill/eglc/SKILL.md")
+    if skill != skill_meta_version:
+        c.fail(f"skill version mismatch: description V{skill} != metadata {skill_meta_version}")
+    else:
+        c.ok(f"skill frontmatter V{skill}")
+    sdk_version_file = (repo / "SDK/meta/VERSION").read_text(encoding="utf-8").strip()
+    if sdk_version_file != sdk:
+        c.fail(f"SDK/meta/VERSION {sdk_version_file} != SDK {sdk}")
+    else:
+        c.ok(f"SDK version {sdk} (facade + meta/VERSION)")
+
+    comp_dirs = sorted(p.name for p in (repo / "SDK/components").iterdir() if p.is_dir())
+    if tuple(sorted(EXPECTED_COMPONENTS)) != tuple(comp_dirs):
+        c.fail(f"components mismatch: {comp_dirs} != {list(EXPECTED_COMPONENTS)}")
+    else:
+        c.ok("components: " + ", ".join(EXPECTED_COMPONENTS))
+    for comp in EXPECTED_COMPONENTS:
+        p = repo / "SDK/components" / comp / "Cargo.toml"
+        if not p.exists():
+            c.fail(f"missing component manifest: {p}")
+            continue
+        ver = str(read_toml(p)["package"]["version"])
+        if ver != sdk:
+            c.fail(f"{comp} version {ver} != SDK {sdk}")
+
+    lock = read_toml(repo / "Cargo.lock")
+    lock_versions = {p["name"]: p.get("version") for p in lock.get("package", []) if "name" in p}
+    for name in ("eglc", *EXPECTED_COMPONENTS):
+        if lock_versions.get(name) != sdk:
+            c.fail(f"root Cargo.lock {name} = {lock_versions.get(name)} != {sdk}")
+    if all(lock_versions.get(n) == sdk for n in ("eglc", *EXPECTED_COMPONENTS)):
+        c.ok(f"root Cargo.lock all {len(EXPECTED_COMPONENTS) + 1} eglc packages = {sdk}")
+
+    for example in sorted((repo / "SDK/examples").iterdir()):
+        manifest = example / "Cargo.toml"
+        if manifest.exists():
+            ver = str(read_toml(manifest)["package"]["version"])
+            if ver != sdk:
+                c.fail(f"example {example.name} version {ver} != SDK {sdk}")
+
+    skill_md = (repo / "skill/eglc/SKILL.md").read_text(encoding="utf-8")
+    if f"适配 EGLC SDK {sdk}" not in skill_md:
+        c.fail(f"SKILL.md missing '适配 EGLC SDK {sdk}'")
+    else:
+        c.ok(f"SKILL.md adapts SDK {sdk}")
+
+    root_readme = (repo / "README.md").read_text(encoding="utf-8")
+    if f"SDK `{sdk}`" not in root_readme:
+        c.fail(f"README.md missing SDK `{sdk}`")
+    if f"skill `{skill}`" not in root_readme:
+        c.fail(f"README.md missing skill `{skill}`")
+    if f"SDK `{sdk}`" in root_readme and f"skill `{skill}`" in root_readme:
+        c.ok("README.md versions")
+
+    skill_readme = (repo / "skill/README.md").read_text(encoding="utf-8")
+    missing = []
+    if f"**{skill}**" not in skill_readme:
+        missing.append(f"skill **{skill}**")
+    if f"**EGLC SDK {sdk}**" not in skill_readme:
+        missing.append(f"SDK **{sdk}**")
+    if missing:
+        c.fail("skill/README.md missing " + ", ".join(missing))
+    else:
+        c.ok("skill/README.md versions")
+
+    sdk_readme = (repo / "SDK/README.md").read_text(encoding="utf-8")
+    if f"当前版本：`{sdk}`" not in sdk_readme:
+        c.fail(f"SDK/README.md missing 当前版本 {sdk}")
+    else:
+        c.ok("SDK/README.md version")
+
+    api_doc = (repo / "SDK/docs/API.md").read_text(encoding="utf-8")
+    if f"`eglc` {sdk}" not in api_doc:
+        c.fail(f"SDK/docs/API.md missing `eglc` {sdk}")
+    else:
+        c.ok("SDK/docs/API.md version")
+
+    for doc in dev_docs():
+        if not doc.exists():
+            c.warn(f"dev doc not found: {doc}")
+            continue
+        text = doc.read_text(encoding="utf-8")
+        if f"`{skill}`" not in text or f"`{sdk}`" not in text:
+            c.fail(f"dev doc stale versions: {doc} (need `{skill}` and `{sdk}`)")
+        else:
+            c.ok(f"dev doc sync: {doc.parent.name}")
+
+    return sdk, skill
+
+
+def check_layout(repo: Path, c: Check) -> None:
+    required = [
+        "SDK/Cargo.toml",
+        "SDK/src/lib.rs",
+        "SDK/scripts/ci.sh",
+        "skill/eglc/SKILL.md",
+        "skill/README.md",
+        "tools/eglc-dev/eglc-dev",
+    ]
+    missing = [rel for rel in required if not (repo / rel).exists()]
+    if missing:
+        c.fail("missing required paths: " + ", ".join(missing))
+    else:
+        c.ok("required repository layout")
+
+    if (repo / "SDK/Cargo.lock").exists():
+        c.fail("stale SDK/Cargo.lock exists (use root Cargo.lock)")
+    else:
+        c.ok("no stale SDK/Cargo.lock")
+
+    skill_dir = repo / "skill/eglc"
+    extra = [p.name for p in skill_dir.iterdir() if p.name != "SKILL.md"]
+    if extra:
+        c.fail(f"skill/eglc must only contain SKILL.md, found: {extra}")
+    else:
+        c.ok("skill/eglc is single-file SKILL.md")
+
+
+def check_copies(repo: Path, c: Check, quiet_missing: bool = True) -> None:
+    repo_skill = repo / "skill/eglc/SKILL.md"
+    expected = sha256(repo_skill)
+    copies = skill_copies(repo)
+    checked = 0
+    mismatched = 0
+    for p in copies:
+        if not p.exists():
+            if not quiet_missing:
+                c.warn(f"skill copy not installed: {p}")
+            continue
+        checked += 1
+        if sha256(p) != expected:
+            mismatched += 1
+            c.fail(f"skill copy mismatch: {p}")
+    if mismatched == 0 and checked:
+        c.ok(f"skill copies in sync ({checked} local copies)")
+    elif checked == 0:
+        c.warn("no installed skill copies found")
+
+
+def check_egs_lint(repo: Path, c: Check) -> None:
+    lint = shutil.which("egs-lint")
+    if not lint:
+        c.warn("egs-lint not found in PATH; skipped")
+        return
+    r = subprocess.run([lint, str(repo / "skill/eglc/SKILL.md")], text=True, capture_output=True)
+    if r.returncode == 0:
+        c.ok("egs-lint")
+    else:
+        tail = "\n".join((r.stdout + r.stderr).strip().splitlines()[-12:])
+        c.fail("egs-lint failed:\n" + tail)
+
+
+def run_ci(repo: Path, c: Check) -> None:
+    script = repo / "SDK/scripts/ci.sh"
+    r = subprocess.run(["bash", str(script)], cwd=repo, text=True, capture_output=True)
+    if r.returncode == 0:
+        c.ok("SDK CI gate (bash SDK/scripts/ci.sh)")
+    else:
+        out = (r.stdout + r.stderr).strip().splitlines()
+        c.fail("SDK CI gate failed:\n" + "\n".join(out[-30:]))
+
+
+def cmd_info(repo: Path) -> int:
+    sdk = str(read_toml(repo / "SDK/Cargo.toml")["package"]["version"])
+    skill, _ = skill_meta(repo / "skill/eglc/SKILL.md")
+    comps = sorted(p.name for p in (repo / "SDK/components").iterdir() if p.is_dir())
+    skill_md = repo / "skill/eglc/SKILL.md"
+    expected = sha256(skill_md)
+    copies = [p for p in skill_copies(repo) if p.exists()]
+    in_sync = sum(1 for p in copies if sha256(p) == expected)
+    releases = sorted(p.name for p in (repo / "releases").iterdir() if p.is_dir())
+    git = subprocess.run(["git", "status", "--porcelain"], cwd=repo, text=True, capture_output=True)
+    dirty = "dirty" if git.stdout.strip() else "clean"
+    head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=repo, text=True, capture_output=True).stdout.strip()
+    features = sorted(str(k) for k in read_toml(repo / "SDK/Cargo.toml").get("features", {}).keys())
+    print("EGLC")
+    print(f"  SDK      {sdk}  crate=eglc  components={', '.join(comps)}")
+    print(f"  Features {', '.join(features)}")
+    print(f"  Skill    {skill}  ({len(copies)} local copies, {in_sync} in sync)")
+    print(f"  CLI      eglc-dev {CLI_VERSION}  ({repo / 'tools/eglc-dev/eglc-dev'})")
+    print(f"  Releases {', '.join(releases) if releases else '-'}")
+    print(f"  Repo     {head} ({dirty})")
+    return 0
+
+
+def cmd_check(repo: Path, ci: bool) -> int:
+    c = Check()
+    print("EGLC dev check")
+    check_layout(repo, c)
+    try:
+        check_versions(repo, c)
+    except Exception as e:  # noqa: BLE001
+        c.fail(f"version check error: {e}")
+    check_copies(repo, c, quiet_missing=True)
+    check_egs_lint(repo, c)
+    if ci:
+        run_ci(repo, c)
+    print(f"Summary: {c.passed} passed, {c.failed} failed, {c.warned} warnings")
+    return 0 if c.failed == 0 else 1
+
+
+def cmd_sync_skill(repo: Path, check_only: bool, dests: list[str]) -> int:
+    src = repo / "skill/eglc/SKILL.md"
+    data = src.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    targets = skill_copies(repo)
+    for raw in dests:
+        p = Path(raw).expanduser()
+        if p not in targets:
+            targets.append(p)
+    # Always ensure the primary user skill copy is included, even if absent.
+    primary = Path.home() / ".doubao/agent_mode/workspace/.user_skills/eglc/SKILL.md"
+    if primary not in targets:
+        targets.insert(0, primary)
+    changed = 0
+    errors = 0
+    for target in targets:
+        if target.exists() and target.read_bytes() == data:
+            print(f"[OK]   {target}")
+            continue
+        if check_only:
+            if target.exists():
+                print(f"[DIFF] {target}")
+                errors += 1
+            else:
+                print(f"[MISS] {target}")
+                errors += 1
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        changed += 1
+        print(f"[SYNC] {target}")
+    if check_only:
+        return 0 if errors == 0 else 1
+    print(f"sha256 {digest} · {changed} updated, {len(targets) - changed} already in sync")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="eglc-dev", description="EGLC repository maintenance CLI")
+    parser.add_argument("--repo", help="EGLC repository root (default: auto-detect)")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    sub.add_parser("info", help="show current SDK/skill/CLI/release inventory")
+
+    p_check = sub.add_parser("check", help="check versions, docs, copies and lint")
+    p_check.add_argument("--ci", action="store_true", help="also run SDK/scripts/ci.sh")
+
+    p_sync = sub.add_parser("sync-skill", help="sync skill/eglc/SKILL.md to local skill copies")
+    p_sync.add_argument("--check", action="store_true", help="check only, do not write")
+    p_sync.add_argument("--dest", action="append", default=[], help="extra destination SKILL.md path")
+
+    args = parser.parse_args()
+    repo = Path(args.repo).expanduser().resolve() if args.repo else repo_root()
+    if not (repo / "SDK").is_dir() or not (repo / "skill").is_dir():
+        print(f"error: not an EGLC repository: {repo}", file=sys.stderr)
+        return 2
+    if args.command == "info":
+        return cmd_info(repo)
+    if args.command == "check":
+        return cmd_check(repo, args.ci)
+    if args.command == "sync-skill":
+        return cmd_sync_skill(repo, args.check, args.dest)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
