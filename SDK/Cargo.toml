@@ -6,6 +6,7 @@ description = "EGLC: embeddable Rust structured logging SDK with framed segmente
 license = "MIT"
 authors = ["ElegantGeek"]
 repository = "https://github.com/ElegantGeek/eglc"
+publish = false
 documentation = "https://docs.rs/eglc"
 readme = "README.md"
 keywords = ["logging", "structured-logging", "jsonl", "embedded"]

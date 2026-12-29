@@ -1,4 +1,4 @@
-# eglc-dev
+# eglc-dev 1.0.1
 
 EGLC 仓库的确定性维护 CLI（Python 3.11+ 标准库，无第三方依赖）。
 

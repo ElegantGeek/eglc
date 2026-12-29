@@ -19,7 +19,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-CLI_VERSION = "1.0.0"
+CLI_VERSION = "1.0.1"
 EXPECTED_COMPONENTS = ("eglc-core", "eglc-storage", "eglc-query", "eglc-export")
 
 
@@ -106,12 +106,6 @@ class Check:
     def warn(self, msg: str) -> None:
         self.warned += 1
         print(f"[WARN] {msg}")
-
-
-def get_versions(repo: Path) -> tuple[str, str, str]:
-    sdk = str(read_toml(repo / "SDK/Cargo.toml")["package"]["version"])
-    skill, _ = skill_meta(repo / "skill/eglc/SKILL.md")
-    return sdk, skill, CLI_VERSION
 
 
 def check_versions(repo: Path, c: Check) -> tuple[str, str]:
@@ -215,6 +209,7 @@ def check_layout(repo: Path, c: Check) -> None:
         "skill/eglc/SKILL.md",
         "skill/README.md",
         "tools/eglc-dev/eglc-dev",
+        "tools/eglc-dev/README.md",
     ]
     missing = [rel for rel in required if not (repo / rel).exists()]
     if missing:
@@ -235,7 +230,7 @@ def check_layout(repo: Path, c: Check) -> None:
         c.ok("skill/eglc is single-file SKILL.md")
 
 
-def check_copies(repo: Path, c: Check, quiet_missing: bool = True) -> None:
+def check_copies(repo: Path, c: Check) -> None:
     repo_skill = repo / "skill/eglc/SKILL.md"
     expected = sha256(repo_skill)
     copies = skill_copies(repo)
@@ -243,8 +238,11 @@ def check_copies(repo: Path, c: Check, quiet_missing: bool = True) -> None:
     mismatched = 0
     for p in copies:
         if not p.exists():
-            if not quiet_missing:
-                c.warn(f"skill copy not installed: {p}")
+            # A directory that exists but lacks SKILL.md is a broken install.
+            if p.parent.is_dir():
+                mismatched += 1
+                c.fail(f"skill copy missing: {p}")
+                continue
             continue
         checked += 1
         if sha256(p) != expected:
@@ -252,7 +250,7 @@ def check_copies(repo: Path, c: Check, quiet_missing: bool = True) -> None:
             c.fail(f"skill copy mismatch: {p}")
     if mismatched == 0 and checked:
         c.ok(f"skill copies in sync ({checked} local copies)")
-    elif checked == 0:
+    elif checked == 0 and mismatched == 0:
         c.warn("no installed skill copies found")
 
 
@@ -305,15 +303,22 @@ def cmd_info(repo: Path) -> int:
 def cmd_check(repo: Path, ci: bool) -> int:
     c = Check()
     print("EGLC dev check")
-    check_layout(repo, c)
-    try:
-        check_versions(repo, c)
-    except Exception as e:  # noqa: BLE001
-        c.fail(f"version check error: {e}")
-    check_copies(repo, c, quiet_missing=True)
-    check_egs_lint(repo, c)
+    checks = [
+        ("layout", lambda: check_layout(repo, c)),
+        ("versions", lambda: check_versions(repo, c)),
+        ("skill copies", lambda: check_copies(repo, c)),
+        ("egs-lint", lambda: check_egs_lint(repo, c)),
+    ]
+    for name, fn in checks:
+        try:
+            fn()
+        except Exception as e:  # noqa: BLE001
+            c.fail(f"{name} check crashed: {e}")
     if ci:
-        run_ci(repo, c)
+        try:
+            run_ci(repo, c)
+        except Exception as e:  # noqa: BLE001
+            c.fail(f"CI check crashed: {e}")
     print(f"Summary: {c.passed} passed, {c.failed} failed, {c.warned} warnings")
     return 0 if c.failed == 0 else 1
 
