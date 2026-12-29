@@ -194,7 +194,7 @@ fn query_oldest(dir: &Path, q: &Query) -> std::io::Result<Page> {
 
     Ok(Page {
         items,
-        next_cursor: last_cursor,
+        next_cursor: if has_more { last_cursor } else { None },
         has_more,
     })
 }

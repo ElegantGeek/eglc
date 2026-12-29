@@ -1,6 +1,6 @@
 # EGLC API
 
-> 本文件是 `eglc` 0.17.0 的公开 API 参考。所有可能失败的调用返回 `std::io::Result`。
+> 本文件是 `eglc` 0.17.1 的公开 API 参考。所有可能失败的调用返回 `std::io::Result`。
 
 ## 快速导览
 
@@ -12,7 +12,7 @@ let core = Core::open(Config {
     app_id: "my_app".into(),
     ..Config::default()
 })?;
-core.info("app", "cold start", r#"{"version":"0.17.0"}"#)?;
+core.info("app", "cold start", r#"{"version":"0.17.1"}"#)?;
 let page = core.query(&Query {
     min_level: Some(Level::Warn),
     ..Query::default()
@@ -82,7 +82,7 @@ println!("{} records -> {}", count, out.display());
 
 `Query` 的 `order` 同时作用于 `query` 与 `export`：`export` 按请求顺序写出匹配记录；`cursor` 仅用于 `query` 翻页，`export` 忽略 `limit` 与 `cursor`，总是导出全部匹配项。
 
-`Page`：`items: Vec<Record>`、`next_cursor: Option<String>`、`has_more: bool`；方法 `to_json() -> String`（`{"items":[...],"has_more":bool,"next_cursor":...,"count":N}`）、`to_jsonl() -> String`（每条一行，与导出一致）。`has_more` 仅在确实还有匹配记录时为真；游标只在 `has_more` 时有意义。
+`Page`：`items: Vec<Record>`、`next_cursor: Option<String>`、`has_more: bool`；方法 `to_json() -> String`（`{"items":[...],"has_more":bool,"next_cursor":...,"count":N}`）、`to_jsonl() -> String`（每条一行，与导出一致）。`has_more` 仅在确实还有匹配记录时为真；`next_cursor` 仅在 `has_more` 为真时返回 `Some`。
 
 ## 记录：`eglc::Record`
 

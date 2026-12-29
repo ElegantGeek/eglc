@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "eglc"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "eglc-core",
  "eglc-export",
@@ -14,7 +14,7 @@ dependencies = [
 
 [[package]]
 name = "eglc-core"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "eglc-export",
  "eglc-query",
@@ -23,7 +23,7 @@ dependencies = [
 
 [[package]]
 name = "eglc-export"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "eglc-query",
  "eglc-storage",
@@ -31,18 +31,18 @@ dependencies = [
 
 [[package]]
 name = "eglc-full-flow"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "eglc",
 ]
 
 [[package]]
 name = "eglc-query"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "eglc-storage",
 ]
 
 [[package]]
 name = "eglc-storage"
-version = "0.17.0"
+version = "0.17.1"

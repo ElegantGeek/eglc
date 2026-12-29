@@ -41,7 +41,7 @@ let core = Core::open(Config {
     app_id: "my_app".into(),   // 宿主项目名，进入分段文件名，不要写 EGLC
     ..Config::default()
 })?;
-core.info("app", "cold start", r#"{"version":"0.17.0"}"#)?;
+core.info("app", "cold start", r#"{"version":"0.17.1"}"#)?;
 core.warn("net", "slow request", r#"{"ms":1200}"#)?;
 
 let page = core.query(&Query {
@@ -149,7 +149,7 @@ cargo doc --no-deps --all-features
 
 ## 版本与发布
 
-- 当前版本：`0.17.0`
+- 当前版本：`0.17.1`
 - 产物 / 下载：<https://github.com/ElegantGeek/eglc/releases>
 
 ## 许可

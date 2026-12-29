@@ -291,11 +291,11 @@ impl Writer {
     /// Deletes whole segments whose start timestamp is older than `before_ns`.
     /// The currently open segment is never deleted. Returns the removed file count.
     pub fn clear_before(&mut self, before_ns: u64) -> io::Result<u64> {
-        let before_ms = before_ns / 1_000_000;
         let segs = list_segments(&self.dir)?;
         let mut removed = 0u64;
         for s in segs {
-            if s.ts_ms < before_ms && Some(&s.name) != self.cur_name.as_ref() {
+            let starts_before = s.ts_ms.saturating_mul(1_000_000) < before_ns;
+            if starts_before && Some(&s.name) != self.cur_name.as_ref() {
                 if fs::remove_file(&s.path).is_ok() {
                     removed += 1;
                 }

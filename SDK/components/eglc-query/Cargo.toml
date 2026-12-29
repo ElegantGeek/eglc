@@ -1,6 +1,6 @@
 [package]
 name = "eglc-query"
-version = "0.17.0"
+version = "0.17.1"
 edition = "2021"
 license = "MIT"
 authors = ["ElegantGeek"]

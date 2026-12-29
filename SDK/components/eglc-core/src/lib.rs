@@ -542,6 +542,7 @@ mod tests {
         let p3 = core.query(&q).unwrap();
         assert_eq!(p3.items.len(), 5);
         assert!(!p3.has_more);
+        assert!(p3.next_cursor.is_none());
         assert_eq!(p3.items[4].message, "item 24");
     }
 
@@ -878,6 +879,37 @@ mod tests {
         }));
         assert_eq!(core.query(&Query::default()).unwrap().items.len(), 0);
         assert_eq!(core.stats().unwrap().records, 0);
+    }
+
+    #[test]
+    fn clear_before_uses_exact_nanosecond_boundary() {
+        let dir = tmp("clear-ns-boundary");
+        let core = Core::open(Config {
+            dir: dir.clone(),
+            app_id: "t".into(),
+            max_file_bytes: 4096,
+            max_files: 8,
+            ..Config::default()
+        })
+        .unwrap();
+        for i in 0..120 {
+            core.log(Level::Info, "pad", &format!("{i} {}", "x".repeat(80)), "{}")
+                .unwrap();
+        }
+        core.flush().unwrap();
+        let segs = eglc_storage::reader::list_segments(&dir).unwrap();
+        assert!(segs.len() >= 2, "need at least two segments");
+        let oldest = &segs[0];
+        let active = &segs.last().unwrap();
+        let boundary = oldest.ts_ms * 1_000_000 + 1;
+        let removed = core.clear(boundary).unwrap();
+        assert!(removed >= 1);
+        assert!(
+            !oldest.path.exists(),
+            "oldest segment starts before boundary"
+        );
+        assert!(active.path.exists(), "active segment must stay");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

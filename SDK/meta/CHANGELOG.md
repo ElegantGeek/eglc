@@ -1,5 +1,11 @@
 # EGLC SDK 变更记录
 
+## 0.17.1
+
+- `Query` `OldestFirst` 分页：末页 `next_cursor` 现在返回 `None`，与 `NewestFirst` 一致；只有当 `has_more = true` 时才返回游标。
+- `Core::clear(before_ns)`：按纳秒边界精确判断分段起始时间，修复非整毫秒边界下旧分段不会被清理的偏差。
+- SDK crate 标记 `publish = false`，与组件 crate 和 GitHub Release 发布方式一致。
+
 ## 0.17.0
 
 精简为通用 Rust 日志 SDK（breaking）：
