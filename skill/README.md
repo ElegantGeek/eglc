@@ -40,7 +40,7 @@ EGLC、接入 EGLC、用 EGLC 写日志、EGLC SDK、eglc 依赖、EGLC 查询�
 
 ## 版本与发布
 
-- 当前版本：skill **0.19.1**（适配 SDK 0.17.0；skill 与 SDK 各自独立版本线）
+- 当前版本：skill **0.19.1**（适配 SDK 0.17.1；skill 与 SDK 各自独立版本线）
 - 发布：进入 GitHub Release（仓库内镜像 `releases/`）：<https://github.com/ElegantGeek/eglc/releases>
 - 源码：<https://github.com/ElegantGeek/eglc>（skill 位于 `skill/`）
 
